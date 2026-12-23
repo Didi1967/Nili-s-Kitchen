@@ -943,8 +943,9 @@ body {
       <button id="tabUsers" type="button" onclick="showAdminTab('users')">Kullanıcılar</button>
       <button id="tabRecipes" type="button" onclick="showAdminTab('recipes')">Tarif tabloları</button>
       <button id="tabMail" type="button" onclick="showAdminTab('mail')">Mail gönder</button>
+      <button id="tabAi" type="button" onclick="showAdminTab('ai')">AI Studio</button>
     </nav>
-
+<section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
     <section id="panelReview" class="admin-tab-panel active">
       <section class="admin-import-panel">
         <h2 data-i18n="importTitle">Excel ile toplu tarif yükle</h2>
@@ -3263,6 +3264,36 @@ async function sendAdminMail(event) {
 
 <script>
   applyAdminLanguage();
+</script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id);
+let busy=false;
+const status=s=>el("aiStatus").textContent=s;
+async function req(route,body){
+ const res=await adminFetch(API_BASE+"/admin/ai"+route,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+ if(!res.ok)throw Error("AI HTTP "+res.status);
+ return res.json();
+}
+async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status(e.message)}finally{busy=false}}
+async function load(){
+ const c=await req("/config");
+ status("Seedance: "+(c.video?"Hazır":"Kapalı")+" | ChatGPT: "+(c.recipe?"Hazır":"Kapalı"));
+ el("aiRecipeForm").querySelector("button").disabled=!c.recipe;
+ const {jobs}=await req("/videos");const root=el("aiJobs");root.replaceChildren();
+ for(const j of jobs){
+ const row=document.createElement("div");const p=document.createElement("p");p.textContent=j.state+" — "+j.prompt.slice(0,160);row.append(p);
+ const actions=j.state==="queued"?[["submit","Üretimi başlat"],["cancel","İptal"]]:["submitted","running"].includes(j.state)?[["refresh","Durumu sorgula"]]:[];
+ for(const [action,label] of actions){const btn=document.createElement("button");btn.type="button";btn.textContent=label;btn.disabled=action==="submit"&&!c.video;btn.onclick=()=>run(async()=>{if(action==="submit"&&!confirm("Ücretli video üretimi başlatılsın mı?"))return;await req("/videos/"+encodeURIComponent(j.id)+"/"+action,{});await load()});row.append(btn)}
+ if(j.state==="succeeded"&&j.videoUrl){try{const u=new URL(j.videoUrl);if(u.protocol==="https:"){const a=document.createElement("a");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Videoyu aç";row.append(a)}}catch{}}
+ root.append(row);
+ }
+}
+el("tabAi").addEventListener("click",()=>run(load));
+el("aiReload").onclick=()=>run(load);
+el("aiVideoForm").onsubmit=e=>{e.preventDefault();run(async()=>{await req("/videos",{prompt:el("aiPrompt").value});el("aiPrompt").value="";await load()})};
+el("aiRecipeForm").onsubmit=e=>{e.preventDefault();run(async()=>{if(!confirm("Ücretli tarif taslağı oluşturulsun mu?"))return;const d=await req("/recipe-draft",{dish:el("aiDish").value,country:el("aiCountry").value,language:el("aiLanguage").value});el("aiDraft").value=JSON.stringify(d,null,2);status("Taslak hazır.")})};
+})();
 </script>
 </body>
 </html>

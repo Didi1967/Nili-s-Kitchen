@@ -1,0 +1,52 @@
+import fs from "node:fs";
+import path from "node:path";
+import {randomUUID} from "node:crypto";
+
+// Single-process persistent queue. Submission is explicit; ambiguous failures are never retried automatically.
+export function createVideoQueue({file,provider,limit=100}){
+  let jobs=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):[];
+  if(!Array.isArray(jobs))throw new Error("Invalid video queue");
+  function save(next){
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+    const tmp=file+"."+randomUUID()+".tmp";
+    try{fs.writeFileSync(tmp,JSON.stringify(next,null,2),{mode:0o600,flag:"wx"});fs.renameSync(tmp,file);}
+    finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
+    jobs=next;
+  }
+  function update(id,patch){
+    const next=jobs.map(j=>j.id===id?{...j,...patch,updatedAt:new Date().toISOString()}:j);
+    save(next);return structuredClone(next.find(j=>j.id===id));
+  }
+  if(jobs.some(j=>j.state==="submitting"))save(jobs.map(j=>j.state==="submitting"?{...j,state:"uncertain"}:j));
+  const get=id=>{const j=jobs.find(j=>j.id===id);if(!j)throw new Error("Unknown job");return j;};
+  const polling=new Set();
+  return {
+    list:()=>structuredClone(jobs),
+    enqueue(prompt){
+      if(typeof prompt!=="string"||!prompt.trim()||prompt.length>=5000)throw new Error("Invalid prompt");
+      if(jobs.length>=limit)throw new Error("Queue capacity reached");
+      const j={id:randomUUID(),prompt:prompt.trim(),state:"queued",createdAt:new Date().toISOString()};
+      save([...jobs,j]);return structuredClone(j);
+    },
+    async submit(id){
+      const j=get(id);
+      if(j.state!=="queued")throw new Error("Job is not queued");
+      if(!provider.configured())throw new Error("Provider not configured");
+      update(id,{state:"submitting"});
+      try{const result=await provider.submit({prompt:j.prompt});return update(id,{state:"submitted",providerId:result.id});}
+      catch{ return update(id,{state:"uncertain"}); }
+    },
+    async refresh(id){
+      const j=get(id);
+      if(!["submitted","running"].includes(j.state)||polling.has(id))throw new Error("Job cannot be refreshed");
+      polling.add(id);
+      try{
+        const result=await provider.status(j.providerId);
+        const state=({queued:"submitted",running:"running",succeeded:"succeeded",failed:"failed",expired:"failed",cancelled:"cancelled"})[result.status];
+        if(!state)throw new Error("Unknown provider status");
+        return update(id,{state,videoUrl:state==="succeeded"?result.videoUrl:null});
+      }finally{polling.delete(id);}
+    },
+    cancel(id){if(get(id).state!=="queued")throw new Error("Only queued jobs can be cancelled");return update(id,{state:"cancelled"});}
+  };
+}
