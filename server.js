@@ -1,3 +1,7 @@
+import {createModelArk} from "./ai/modelark-client.mjs";
+import {createRecipeDraftClient} from "./ai/recipe-draft-client.mjs";
+import {createVideoQueue} from "./ai/video-queue.mjs";
+import {mountAiRoutes} from "./ai/admin-routes.mjs";
 import express from "express";
 import multer from "multer";
 import cors from "cors";
@@ -5824,6 +5828,13 @@ app.post("/contact-message", async (req, res) => {
 
 // Every route registered below this point under /admin requires authentication.
 app.use("/admin", requireAdmin);
+if (process.env.NILI_AI_ENABLED === "true") {
+  const videoProvider = createModelArk({apiKey:process.env.MODELARK_API_KEY,model:process.env.MODELARK_VIDEO_MODEL});
+  const recipeClient = createRecipeDraftClient({client:openai,model:process.env.NILI_AI_RECIPE_MODEL});
+  const videoQueue = createVideoQueue({file:storagePath("ai-private","video-queue.json"),provider:videoProvider});
+  mountAiRoutes(app,{videoQueue,videoProvider,recipeClient});
+}
+
 
 let activeRecipeCardGeneratorChild = null;
 let activeRecipeCardGeneratorStopTimer = null;
