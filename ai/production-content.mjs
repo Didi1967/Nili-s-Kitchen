@@ -27,7 +27,7 @@ export function createProductionContent({client,model,imageModel,sharp,privateDi
  }
  async function generatePhoto(item){
   if(!imageModel)throw Error("Image model not configured");
-  const prompt="Photorealistic close-up food photograph of "+item.dish+" ("+item.country+"). Serve the authentic finished recipe on a white plate in bright natural light, minimal props. Single dish, no people, no writing, no logos, no flags. Authentic ingredients: "+item.draft["Malzemeler"];
+  const prompt="Photorealistic close-up food photograph of "+item.dish+" ("+item.country+"). Serve the authentic finished recipe on a white plate in bright natural light, minimal props. Single dish, no people, no writing, no logos, no flags. Authentic ingredients: "+(item.draft?.["Malzemeler"]||item.preview?.ingredients||"Authentic ingredients only");
   const response=await client.images.generate({model:imageModel,prompt,size:"1024x1024",n:1},{timeout:180000,maxRetries:0});
   const data=response.data?.[0]?.b64_json;
   if(typeof data!=="string"||data.length>28*1024*1024)throw Error("Photo generation did not return image bytes");
