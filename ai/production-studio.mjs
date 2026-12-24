@@ -27,10 +27,11 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  propose:()=>locked(async()=>{
  const date=day();if(data.batches.some(b=>b.date===date))return structuredClone(data.batches.find(b=>b.date===date));
- const candidates=await selectDishes();if(!Array.isArray(candidates)||candidates.length!==9)throw Error("Expected nine dishes");
+ const previous=data.batches.flatMap(b=>b.items).flatMap(i=>[i.dish,i.draft?.["Türkçe Ad"]].filter(Boolean).map(dish=>({dish,country:i.country})));
+ const candidates=await selectDishes(previous);if(!Array.isArray(candidates)||candidates.length!==9)throw Error("Expected nine dishes");
  const countries=new Set(),names=new Set(),items=[];
  for(const c of candidates){if(typeof c.dish!=="string"||typeof c.country!=="string"||!c.dish.trim()||!c.country.trim()||c.dish.length>200||c.country.length>200)throw Error("Invalid dish");
- const n=key(c.dish),k=key(c.countryCode||c.country);if(names.has(n)||countries.has(k)||data.batches.some(b=>b.items.some(i=>key(i.dish)===n)))throw Error("Repeated dish or country");
+ const n=key(c.dish),k=key(c.countryCode||c.country);if(names.has(n)||countries.has(k)||previous.some(i=>key(i.dish)===n))throw Error("Repeated dish or country");
  await duplicate(c);names.add(n);countries.add(k);items.push({id:randomUUID(),dish:c.dish,country:c.country,countryCode:c.countryCode,state:"proposed"});}
  const batch={date,items};data.batches.push(batch);save();return structuredClone(batch);
  }),
