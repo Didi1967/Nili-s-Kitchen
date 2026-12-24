@@ -1,6 +1,17 @@
 import fs from "node:fs";
+// Only allow predefined error labels/statuses through. Never expose provider payloads,
+ // prompts, file contents, credentials, or arbitrary upstream exception messages.
+export function productionErrorCode(error){
+ const labels=new Map([["Studio busy","STUDIO_BUSY"],["Invalid menu","INVALID_MENU"],["Not enough unique dishes","INSUFFICIENT_NEW_DISHES"],["Catalog unavailable","CATALOG_UNAVAILABLE"],["Duplicate or unverified catalog","DUPLICATE_OR_UNVERIFIED_CATALOG"],["Seven video limit","VIDEO_LIMIT"],["Video not ready","VIDEO_NOT_READY"],["Recipe photo required","PHOTO_REQUIRED"],["Publication needs reconciliation","PUBLICATION_RECONCILIATION"],["Not proposed","NOT_PROPOSED"]]);
+ if(labels.has(error?.message))return labels.get(error.message);
+ if(error?.name==="APIConnectionTimeoutError")return "PROVIDER_TIMEOUT";
+ if(error?.name==="APIConnectionError")return "PROVIDER_CONNECTION";
+ if([400,401,403,404,408,409,422,429,500,502,503,504].includes(error?.status))return "PROVIDER_HTTP_"+error.status;
+ if(error instanceof SyntaxError)return "INVALID_JSON";
+ return "PRODUCTION_ERROR";
+}
 export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,exportBatch}){
- const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch{res.status(409).json({error:"Production operation blocked"});}};
+ const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
  app.get(base,wrap(()=>({...studio.list(),enabled})));
  app.post(base+"/propose",wrap(()=>studio.propose()));
@@ -20,7 +31,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
   const now=new Date();
   const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Almaty",hour:"2-digit",hourCycle:"h23"}).format(now);
   const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty"}).format(now);
-  if(hour==="08"&&!studio.list().batches.some(b=>b.date===date)&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch{onError("Daily proposal blocked");}}
+  if(hour==="08"&&!studio.list().batches.some(b=>b.date===date)&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch(error){onError("Daily proposal blocked: "+productionErrorCode(error));}}
   if(notify)await studio.notifyPending(notify);
   await studio.tick();
   if(notify)await studio.notifyPending(notify);
