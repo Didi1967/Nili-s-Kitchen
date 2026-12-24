@@ -44,13 +44,17 @@ export function createCatalogGuard({masterFile,xlsx,files}){
   }
   return items;
  }
- return {
-  history:()=>records().flatMap(r=>r.names.map(dish=>({dish,country:r.country}))),
-  checkDuplicate(item){
+ function snapshotDuplicateCheck(){
+  const keys=new Set(records().flatMap(r=>r.names.map(titleKey)));
+  return item=>{
    const names=[item.dish,item.draft?.["Türkçe Ad"],item.draft?.["Orijinal Ad"]].map(titleKey).filter(Boolean);
    if(!names.length)throw Error("No recipe identity");
-   const keys=new Set(records().flatMap(r=>r.names.map(titleKey)));
    return names.some(k=>keys.has(k));
-  }
+  };
+ }
+ return {
+  history:()=>records().flatMap(r=>r.names.map(dish=>({dish,country:r.country}))),
+  snapshotDuplicateCheck,
+  checkDuplicate:item=>snapshotDuplicateCheck()(item)
  };
 }
