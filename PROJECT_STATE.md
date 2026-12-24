@@ -23,3 +23,8 @@
 - Real provider, current live data and SMTP delivery must be verified in a controlled deployment. No paid provider call or live server writes performed.
 - Deployment requires current Contabo server.js strict anchored patch (never overwrite divergent live file), backup, syntax/tests, and rollback plan; Bluehost Admin HTML separately compare against current live file. PR stack not merged. Enable feature only after validating prerequisites.
 - Dry-run deployment scripts are in scripts/; candidate tested with PR #4 server baseline and the user-supplied Bluehost admin(1).html; all candidate tests passed. Actual Contabo current source hash and storage schema remain to be checked by the read-only preflight.
+
+## 409 proposal hardening
+- Live Contabo installation reported healthy and photo model access OK. First Admin proposal returned generic HTTP 409; exact cause was not observable in the old route.
+- One proposal request now asks for reserve candidates, filters duplicates, accepts exactly nine unique-country dishes, blocks unknown catalog status, and uses a fresh catalog snapshot to avoid repeated workbook reads. Approvals and publication still recheck live sources.
+- Authenticated operation errors and scheduler log use predefined sanitized diagnostic codes, no provider raw error text. 20 local tests passing; no new paid calls were made for this fix.
