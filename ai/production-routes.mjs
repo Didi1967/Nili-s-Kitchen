@@ -2,7 +2,7 @@ import fs from "node:fs";
 // Only allow predefined error labels/statuses through. Never expose provider payloads,
  // prompts, file contents, credentials, or arbitrary upstream exception messages.
 export function productionErrorCode(error){
- const labels=new Map([["Studio busy","STUDIO_BUSY"],["Invalid menu","INVALID_MENU"],["Not enough unique dishes","INSUFFICIENT_NEW_DISHES"],["Catalog unavailable","CATALOG_UNAVAILABLE"],["Duplicate or unverified catalog","DUPLICATE_OR_UNVERIFIED_CATALOG"],["Seven video limit","VIDEO_LIMIT"],["Video not ready","VIDEO_NOT_READY"],["Recipe photo required","PHOTO_REQUIRED"],["Publication needs reconciliation","PUBLICATION_RECONCILIATION"],["Not proposed","NOT_PROPOSED"]]);
+ const labels=new Map([["Studio busy","STUDIO_BUSY"],["Invalid menu","INVALID_MENU"],["Not enough unique dishes","INSUFFICIENT_NEW_DISHES"],["Catalog unavailable","CATALOG_UNAVAILABLE"],["Duplicate or unverified catalog","DUPLICATE_OR_UNVERIFIED_CATALOG"],["Seven video limit","VIDEO_LIMIT"],["Video not ready","VIDEO_NOT_READY"],["Recipe photo required","PHOTO_REQUIRED"],["Publication needs reconciliation","PUBLICATION_RECONCILIATION"],["Not proposed","NOT_PROPOSED"],["Preview required","PREVIEW_REQUIRED"],["Preview unavailable","PREVIEW_UNAVAILABLE"]]);
  if(labels.has(error?.message))return labels.get(error.message);
  if(error?.name==="APIConnectionTimeoutError")return "PROVIDER_TIMEOUT";
  if(error?.name==="APIConnectionError")return "PROVIDER_CONNECTION";
@@ -15,6 +15,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  const base="/admin/ai/production";
  app.get(base,wrap(()=>({...studio.list(),enabled})));
  app.post(base+"/propose",wrap(()=>studio.propose()));
+ app.post(base+"/preview/:date",wrap(req=>studio.queuePreviews(req.params.date)));
  app.post(base+"/:id/approve-dish",wrap(req=>studio.approveDish(req.params.id)));
  app.post(base+"/:id/reject",wrap(req=>studio.reject(req.params.id)));
  app.post(base+"/:id/approve-video",wrap(req=>studio.approveVideo(req.params.id)));
