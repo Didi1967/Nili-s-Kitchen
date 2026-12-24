@@ -3,7 +3,7 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
 
-export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,publish,generatePhoto,savePhoto,photoPath,clock=()=>new Date()}){
+export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,savePhoto,photoPath,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
  for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}}
@@ -28,11 +28,20 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  propose:()=>locked(async()=>{
  const date=day();if(data.batches.some(b=>b.date===date))return structuredClone(data.batches.find(b=>b.date===date));
  const previous=data.batches.flatMap(b=>b.items).flatMap(i=>[i.dish,i.draft?.["Türkçe Ad"]].filter(Boolean).map(dish=>({dish,country:i.country})));
- const candidates=await selectDishes(previous);if(!Array.isArray(candidates)||candidates.length!==9)throw Error("Expected nine dishes");
- const countries=new Set(),names=new Set(),items=[];
- for(const c of candidates){if(typeof c.dish!=="string"||typeof c.country!=="string"||!c.dish.trim()||!c.country.trim()||c.dish.length>200||c.country.length>200)throw Error("Invalid dish");
- const n=key(c.dish),k=key(c.countryCode||c.country);if(names.has(n)||countries.has(k)||previous.some(i=>key(i.dish)===n))throw Error("Repeated dish or country");
- await duplicate(c);names.add(n);countries.add(k);items.push({id:randomUUID(),dish:c.dish,country:c.country,countryCode:c.countryCode,state:"proposed"});}
+ const candidates=await selectDishes(previous);if(!Array.isArray(candidates)||candidates.length<9||candidates.length>36)throw Error("Invalid menu");
+ const proposalCheck=typeof snapshotDuplicateCheck==="function"?await snapshotDuplicateCheck():checkDuplicate;
+ if(typeof proposalCheck!=="function")throw Error("Catalog unavailable");
+ const countries=new Set(),names=new Set(),previousKeys=new Set(previous.map(i=>key(i.dish))),items=[];
+ for(const c of candidates){if(!c||typeof c.dish!=="string"||typeof c.country!=="string"||!c.dish.trim()||!c.country.trim()||c.dish.length>200||c.country.length>200)continue;
+ const n=key(c.dish),k=key(c.countryCode||c.country);if(!n||!k||names.has(n)||countries.has(k)||previousKeys.has(n))continue;
+ // Positive duplicates can be skipped; missing/unverified data still blocks the entire batch.
+ const result=await proposalCheck(c);
+ if(result===true)continue;
+ if(result!==false)throw Error("Duplicate or unverified catalog");
+ names.add(n);countries.add(k);items.push({id:randomUUID(),dish:c.dish,country:c.country,countryCode:c.countryCode,state:"proposed"});
+ if(items.length===9)break;
+ }
+ if(items.length!==9)throw Error("Not enough unique dishes");
  const batch={date,items};data.batches.push(batch);save();return structuredClone(batch);
  }),
  approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed")throw Error("Not proposed");const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>x.approvedAt||!["proposed","rejected"].includes(x.state)).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.state="approved";save();return structuredClone(i);}),
