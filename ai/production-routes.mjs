@@ -2,7 +2,7 @@ import fs from "node:fs";
 // Only allow predefined error labels/statuses through. Never expose provider payloads,
  // prompts, file contents, credentials, or arbitrary upstream exception messages.
 export function productionErrorCode(error){
- const labels=new Map([["Studio busy","STUDIO_BUSY"],["Invalid menu","INVALID_MENU"],["Not enough unique dishes","INSUFFICIENT_NEW_DISHES"],["Catalog unavailable","CATALOG_UNAVAILABLE"],["Duplicate or unverified catalog","DUPLICATE_OR_UNVERIFIED_CATALOG"],["Seven video limit","VIDEO_LIMIT"],["Video not ready","VIDEO_NOT_READY"],["Recipe photo required","PHOTO_REQUIRED"],["Publication needs reconciliation","PUBLICATION_RECONCILIATION"],["Not proposed","NOT_PROPOSED"],["ChatGPT package required","CHAT_PACKAGE_REQUIRED"],["Different daily batch","DIFFERENT_DAILY_BATCH"],["Batch already approved","BATCH_ALREADY_APPROVED"],["Invalid ChatGPT package","INVALID_CHAT_PACKAGE"],["Invalid ChatGPT package country","INVALID_CHAT_COUNTRY"],["Invalid ChatGPT package photo","INVALID_CHAT_PHOTO"],["Invalid ChatGPT package preview","INVALID_CHAT_PREVIEW"],["Invalid ChatGPT package recipe","INVALID_CHAT_RECIPE"],["Invalid ChatGPT package social copy","INVALID_CHAT_SOCIAL"],["Invalid ChatGPT package prompt","INVALID_CHAT_PROMPT"],["Previously rejected dish","PREVIOUSLY_REJECTED_DISH"],["ChatGPT package mode disabled","CHAT_MODE_DISABLED"],["Duplicate ChatGPT package title","DUPLICATE_CHAT_PACKAGE"],["Preview required","PREVIEW_REQUIRED"],["Preview unavailable","PREVIEW_UNAVAILABLE"]]);
+ const labels=new Map([["Studio busy","STUDIO_BUSY"],["Manual API unavailable","MANUAL_API_UNAVAILABLE"],["Manual start required","MANUAL_START_REQUIRED"],["Invalid menu","INVALID_MENU"],["Not enough unique dishes","INSUFFICIENT_NEW_DISHES"],["Catalog unavailable","CATALOG_UNAVAILABLE"],["Duplicate or unverified catalog","DUPLICATE_OR_UNVERIFIED_CATALOG"],["Seven video limit","VIDEO_LIMIT"],["Video not ready","VIDEO_NOT_READY"],["Recipe photo required","PHOTO_REQUIRED"],["Publication needs reconciliation","PUBLICATION_RECONCILIATION"],["Not proposed","NOT_PROPOSED"],["ChatGPT package required","CHAT_PACKAGE_REQUIRED"],["Different daily batch","DIFFERENT_DAILY_BATCH"],["Batch already approved","BATCH_ALREADY_APPROVED"],["Invalid ChatGPT package","INVALID_CHAT_PACKAGE"],["Invalid ChatGPT package country","INVALID_CHAT_COUNTRY"],["Invalid ChatGPT package photo","INVALID_CHAT_PHOTO"],["Invalid ChatGPT package preview","INVALID_CHAT_PREVIEW"],["Invalid ChatGPT package recipe","INVALID_CHAT_RECIPE"],["Invalid ChatGPT package social copy","INVALID_CHAT_SOCIAL"],["Invalid ChatGPT package prompt","INVALID_CHAT_PROMPT"],["Previously rejected dish","PREVIOUSLY_REJECTED_DISH"],["ChatGPT package mode disabled","CHAT_MODE_DISABLED"],["Duplicate ChatGPT package title","DUPLICATE_CHAT_PACKAGE"],["Preview required","PREVIEW_REQUIRED"],["Preview unavailable","PREVIEW_UNAVAILABLE"]]);
  if(labels.has(error?.message))return labels.get(error.message);
  if(error?.name==="APIConnectionTimeoutError")return "PROVIDER_TIMEOUT";
  if(error?.name==="APIConnectionError")return "PROVIDER_CONNECTION";
@@ -10,10 +10,11 @@ export function productionErrorCode(error){
  if(error instanceof SyntaxError)return "INVALID_JSON";
  return "PRODUCTION_ERROR";
 }
-export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,exportBatch,chatMode=false}){
+export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,exportBatch,chatMode=false,manualApiMode=false,manualApiReady=false}){
  const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
- app.get(base,wrap(()=>({...studio.list(),enabled,chatMode})));
+ app.get(base,wrap(()=>({...studio.list(),enabled,chatMode,manualApiMode,manualApiReady})));
+ app.post(base+"/start",wrap(()=>studio.startManual()));
  app.post(base+"/propose",wrap(()=>studio.propose()));
  app.post(base+"/chat-package",wrap(req=>studio.importChatPackage(req.body)));
  app.post(base+"/preview/:date",wrap(req=>studio.queuePreviews(req.params.date)));
@@ -33,7 +34,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
   const now=new Date();
   const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Almaty",hour:"2-digit",hourCycle:"h23"}).format(now);
   const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty"}).format(now);
-  if(!chatMode&&hour==="08"&&!studio.list().batches.some(b=>b.date===date)&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch(error){onError("Daily proposal blocked: "+productionErrorCode(error));}}
+  if(!chatMode&&!manualApiMode&&hour==="08"&&!studio.list().batches.some(b=>b.date===date)&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch(error){onError("Daily proposal blocked: "+productionErrorCode(error));}}
   if(notify)await studio.notifyPending(notify);
   await studio.tick();
   if(notify)await studio.notifyPending(notify);
@@ -42,3 +43,4 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  const timer=setInterval(tick,60000);timer.unref();
  return ()=>clearInterval(timer);
 }
+

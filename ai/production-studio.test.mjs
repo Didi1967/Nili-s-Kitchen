@@ -145,3 +145,52 @@ test("invalid, duplicate and conflicting chat packages never write partial batch
  good.replaceUnapproved=true;const b=await studio.importChatPackage(good);
  assert.notEqual(b.items[0].id,a.items[0].id);
 });
+
+
+test("manual API mode requires explicit start and completes nine recipes, prompts and photos without Seedance",async t=>{
+ const calls={menus:0,recipes:0,prompts:0,photos:0};
+ const {studio,counts}=fixture(t,{manualApiMode:true,manualApiReady:true,previewEnabled:true,
+ selectDishes:async()=>{calls.menus++;return Array.from({length:9},(_,i)=>({dish:"Dish "+i,country:"Country "+i,preview:{description:"Dish",ingredients:"Food",regionalNote:"Region"}}));},
+ recipeClient:{generate:async ({dish})=>{calls.recipes++;return {"Türkçe Ad":dish+" Türkçe"};}},
+ makePrompt:async()=>{calls.prompts++;return "x".repeat(4600);},
+ generatePhoto:async()=>{calls.photos++;}});
+ await studio.tick();assert.deepEqual(calls,{menus:0,recipes:0,prompts:0,photos:0});
+ await assert.rejects(studio.propose(),/Manual start required/);
+ const start=await studio.startManual();assert.deepEqual(await studio.startManual(),start);
+ assert.equal(start.state,"queued");assert.equal(calls.menus,0);
+ await studio.tick();const batch=studio.list().batches[0];assert.equal(batch.items.length,9);
+ await assert.rejects(studio.approveDish(batch.items[1].id),/Preview required/);
+ for(let j=0;j<10;j++)await studio.tick();
+ assert.deepEqual(calls,{menus:1,recipes:9,prompts:9,photos:9});
+ assert.equal(studio.list().manualRun.state,"ready");
+ assert.ok(studio.list().batches[0].items.every(i=>i.draft&&i.videoPrompt&&i.photoReady));
+ assert.equal(counts().submissions,0);assert.equal(counts().published,0);
+ await studio.startManual();await studio.tick();assert.equal(calls.photos,9);
+ await studio.approveDish(batch.items[0].id);await studio.tick();await studio.tick();
+ assert.equal(counts().submissions,1);assert.equal(calls.recipes,9);assert.equal(calls.prompts,9);
+ assert.equal(counts().published,0);await studio.approveVideo(batch.items[0].id);assert.equal(counts().published,1);
+});
+test("manual API failure stops paid calls; explicit retry resumes completed stages",async t=>{
+ let menus=0,recipes=0,prompts=0,photos=0,fail=true;
+ const {studio}=fixture(t,{manualApiMode:true,manualApiReady:true,
+ selectDishes:async()=>{menus++;return Array.from({length:9},(_,i)=>({dish:"Dish "+i,country:"Country "+i,preview:{description:"Dish",ingredients:"Food",regionalNote:"Region"}}));},
+ recipeClient:{generate:async({dish})=>{recipes++;return {"Türkçe Ad":dish+" Türkçe"};}},
+ makePrompt:async()=>{prompts++;return "x".repeat(4600);},
+ generatePhoto:async()=>{photos++;if(fail)throw Object.assign(Error("Your organization must be verified. private"),{status:403});}});
+ await studio.startManual();await studio.tick();await studio.tick();
+ assert.equal(studio.list().manualRun.code,"OPENAI_ORGANIZATION_VERIFICATION_REQUIRED");
+ assert.deepEqual([menus,recipes,prompts,photos],[1,1,1,1]);
+ assert.ok(!JSON.stringify(studio.list()).includes("private"));
+ fail=false;await studio.startManual();await studio.tick();
+ assert.deepEqual([menus,recipes,prompts,photos],[1,1,1,2]);
+});
+test("manual start fails closed without model configuration",async t=>{
+ const {studio}=fixture(t,{manualApiMode:true,manualApiReady:false});
+ await assert.rejects(studio.startManual(),/Manual API unavailable/);await studio.tick();assert.equal(studio.list().batches.length,0);
+});
+test("restart does not automatically repeat interrupted manual production",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-manual-resume-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json");fs.writeFileSync(file,JSON.stringify({batches:[],manualRun:{date:"2026-12-24",state:"running"}}));
+ let calls=0;const {studio}=fixture(t,{file,manualApiMode:true,manualApiReady:true,selectDishes:async()=>{calls++;return [];}});
+ await studio.tick();assert.equal(calls,0);assert.equal(studio.list().manualRun.code,"INTERRUPTED_MANUAL_RUN");
+});

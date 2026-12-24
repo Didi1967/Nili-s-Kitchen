@@ -3317,24 +3317,29 @@ async function act(id,action){await req("/"+encodeURIComponent(id)+"/"+action,{m
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status.textContent=e.message}finally{busy=false}}
 async function load(){
  const data=await (await req()).json();latestData=data;
- const chat=Boolean(data.chatMode);
- el("productionHeading").textContent=chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
- el("productionHelp").textContent=chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
+ const manual=Boolean(data.manualApiMode),chat=Boolean(data.chatMode)&&!manual;
+ el("productionHeading").textContent=manual?"9 Yemek Üretimi":chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
+ el("productionHelp").textContent=manual?"Tek tuşla API üzerinden tarif, fotoğraf, sosyal medya metni ve video promptu hazırlanır. Saatli üretim yok. İlk onay Seedance, ikinci onay yayın içindir.":chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
+ const current=data.batches.find(b=>b.date===almatyDate());
+ const active=["queued","running"].includes(data.manualRun?.state);
+ const ready=Boolean(current?.items.every(i=>i.state!=="proposed"||i.preview&&i.photoReady&&i.draft&&i.videoPrompt));
  el("productionPropose").hidden=chat;
+ el("productionPropose").textContent=manual?(data.manualRun?.state==="attention"?"Eksik üretimi tekrar başlat":"9 yemeği hazırla"):"Bugünün 9 yemeğini getir";
+ el("productionPropose").disabled=manual&&(!data.manualApiReady||active||ready);
  el("productionChatRequest").hidden=!chat;
  el("productionPackage").hidden=!chat;
  const legacy=el("legacyRecipeCard")||el("aiRecipeForm")?.closest(".admin-table-card");if(legacy)legacy.hidden=chat;
  for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
- status.textContent=data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
+ status.textContent=data.enabled?(manual?(!data.manualApiReady?"API modu yapılandırması eksik: metin ve görsel modeli gerekli, paket modu kapalı olmalı.":active?"API üretimi sürüyor; otomatik tekrar yok.":data.manualRun?.state==="attention"?"Üretim durdu: "+data.manualRun.code:ready?"Bugünün yemekleri hazır. Onayınızı bekliyor.":"API üretimi hazır; başlatmak için düğmeye basın."):chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
  for(const batch of [...data.batches].reverse()){
   const box=node("section");box.style.margin="18px 0";
   const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt).length);
   box.append(node("h3",batch.date+" — "+remaining+" Seedance onay hakkı"));
   const proposed=batch.items.filter(i=>i.state==="proposed");
   if(proposed.length){
-   const missing=proposed.filter(i=>!i.preview||!i.photoReady);
+   const missing=proposed.filter(i=>!i.preview||!i.photoReady||(manual&&(!i.draft||!i.videoPrompt)));
    box.append(node("p","Önizleme: "+(proposed.length-missing.length)+" / "+proposed.length+" hazır"));
-   if(missing.length&&!chat)box.append(button("Eksik önizlemeleri hazırla",async()=>{
+   if(missing.length&&!chat&&!manual)box.append(button("Eksik önizlemeleri hazırla",async()=>{
     if(confirm("Eksik yemek bilgileri ve fotoğrafları için ücretli API üretimi başlatılsın mı? Video üretilmez.")){
      await req("/preview/"+encodeURIComponent(batch.date),{method:"POST"});await load();
     }
@@ -3363,7 +3368,7 @@ async function load(){
      const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
      card.append(input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
     }
-    card.append(button("Yemeği onayla",async()=>{if(confirm(chat?"Seedance video üretimine izin veriyor musunuz?":"Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible||(chat&&!i.chatPackage)),button("Reddet",()=>act(i.id,"reject")));
+    card.append(button("Yemeği onayla",async()=>{if(confirm((chat||manual)?"Seedance video üretimine izin veriyor musunuz?":"Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible||(chat&&!i.chatPackage)||(manual&&(!i.draft||!i.videoPrompt))),button("Reddet",()=>act(i.id,"reject")));
     if(!remaining)card.append(node("p","Seedance limiti doldu. Gemini bekleniyor."));
    }
    if(i.state==="review"){
@@ -3391,7 +3396,7 @@ async function load(){
  }
 }
 el("tabAi").addEventListener("click",()=>run(load));el("productionReload").onclick=()=>run(load);
-el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
+el("productionPropose").onclick=()=>run(async()=>{const manual=Boolean(latestData?.manualApiMode);if(confirm(manual?"Dokuz yemek için ücretli OpenAI metin ve fotoğraf üretimi başlatılsın mı? Eksik aşamalar hazırlanır. Video ve yayın ayrı onay gerektirir.":"Bugünün 9 yemek önerisi hazırlansın mı?")){await req(manual?"/start":"/propose",{method:"POST"});await load()}});
 el("productionChatRequest").onclick=()=>{
  const date=almatyDate();
  const current=latestData?.batches.find(b=>b.date===date);
@@ -3434,3 +3439,4 @@ setInterval(()=>{if(el("panelAi").classList.contains("active")&&!root.querySelec
 </script>
 </body>
 </html>
+

@@ -7,14 +7,15 @@ import {createProductionContent} from "./production-content.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
-export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true"}){
+export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true",manualApiMode=process.env.NILI_PRODUCTION_MANUAL_API==="true"}){
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
  const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
  const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider});
  const editor=createProductionEditor({client,model,history:guard.history});
+ const manualApiReady=Boolean(manualApiMode&&!chatMode&&client?.chat?.completions?.create&&client?.images?.generate&&model&&imageModel);
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,manualApiMode,manualApiReady,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();
@@ -43,5 +44,6 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
   xlsx.utils.book_append_sheet(workbook,xlsx.utils.aoa_to_sheet([["Nili’s Kitchen"],["Yeni Tarif Yükleme"],HEADERS,...rows]),"Yeni Tarif Yükleme");
   return xlsx.write(workbook,{bookType:"xlsx",type:"buffer"});
  }
- return {studio,exportBatch,chatMode};
+ return {studio,exportBatch,chatMode,manualApiMode,manualApiReady};
 }
+
