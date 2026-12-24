@@ -20,6 +20,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  app.post(base+"/chat-package",wrap(req=>studio.importChatPackage(req.body)));
  app.post(base+"/preview/:date",wrap(req=>studio.queuePreviews(req.params.date)));
  app.post(base+"/:id/approve-dish",wrap(req=>studio.approveDish(req.params.id)));
+ app.post(base+"/correct-prompts",wrap(req=>studio.setVideoPrompts(req.body)));
  app.post(base+"/:id/prompt",wrap(req=>studio.setVideoPrompt(req.params.id,req.body?.prompt)));
  app.post(base+"/:id/approve-gemini",wrap(req=>studio.approveGemini(req.params.id)));
  app.post(base+"/:id/retry-video",wrap(req=>studio.retryVideo(req.params.id)));

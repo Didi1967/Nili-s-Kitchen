@@ -193,3 +193,15 @@ test("manual Gemini selection caps two and never submits paid Seedance",async t=
  await assert.rejects(studio.approveDish(fourth));
  await studio.approveDish(fifth);await studio.tick();await studio.tick();assert.equal(counts().submissions,1);
 });
+test("prompt correction package modifies prompts only, rejects mismatch and starts no generation",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-correct-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer)});
+ const payload={...chatPackage(),date:"2026-12-24"};
+ await studio.importBridgePackage({payload,photos:new Map(payload.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
+ const before=studio.list(),corrections={version:1,date:payload.date,items:payload.items.map(i=>({dish:i.dish,countryCode:i.countryCode,videoPrompt:validMaster()}))};
+ const bad=structuredClone(corrections);bad.items[8].dish="wrong";
+ await assert.rejects(studio.setVideoPrompts(bad));assert.deepEqual(studio.list(),before);
+ assert.deepEqual(await studio.setVideoPrompts(corrections),{updated:9,skipped:[]});
+ const after=studio.list();assert.deepEqual(after.batches[0].items.map(i=>({...i,videoPrompt:""})),before.batches[0].items.map(i=>({...i,videoPrompt:""})));
+ assert.equal(counts().submissions,0);assert.equal(counts().published,0);
+});

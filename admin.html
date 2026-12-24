@@ -3342,6 +3342,17 @@ async function load(){
     }
    },missing.every(i=>["queued","preparing"].includes(i.previewState))));
   }
+  if(chat&&batch.items.some(i=>i.chatPackage)){
+   const correction=node("input");correction.type="file";correction.accept=".json,application/json";
+   box.append(correction,button("9 Master Prompt düzeltmesini aktar",async()=>{
+    if(!correction.files[0])throw Error("Prompt JSON dosyası seçin.");
+    if(correction.files[0].size>100000)throw Error("Prompt JSON çok büyük.");
+    const body=JSON.parse(await correction.files[0].text());if(body.date!==batch.date)throw Error("Paket tarihi uyuşmuyor.");
+    if(!confirm("Sadece video promptları güncellensin mi? Tarif, fotoğraf ve video üretim durumu değişmez."))return;
+    const result=await (await req("/correct-prompts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
+    await load();status.textContent=result.updated+" prompt güncellendi. Atlanan: "+(result.skipped.join(", ")||"yok")+". Üretim başlatılmadı.";
+   }));
+  }
   box.append(button("43 sütunlu tarif Excel'i",async()=>{
    const r=await req("/export/"+encodeURIComponent(batch.date));const u=URL.createObjectURL(await r.blob());
    const a=node("a");a.href=u;a.download="Nili-Yeni-Tarif-"+batch.date+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);

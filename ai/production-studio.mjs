@@ -202,6 +202,22 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  queuePreviews:date=>locked(async()=>{if(chatMode)throw Error("ChatGPT package required");const batch=data.batches.find(b=>b.date===date);if(!batch)throw Error("Batch not found");if(typeof generatePhoto!=="function"||typeof describeDishes!=="function")throw Error("Preview unavailable");queuePreviews(batch,true);return structuredClone(batch);}),
  approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true});const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>(x.approvedAt||!["proposed","rejected"].includes(x.state))&&(!x.videoProvider||x.videoProvider==="seedance")&&!x.videoCancelled).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
+ setVideoPrompts:payload=>locked(async()=>{
+  if(payload?.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date)||!Array.isArray(payload.items)||payload.items.length!==9)throw Error("Invalid prompt correction package");
+  const batch=data.batches.find(b=>b.date===payload.date);
+  if(!batch||batch.items.length!==9)throw Error("Invalid prompt correction batch");
+  const used=new Set(),changes=[],skipped=[];
+  for(const correction of payload.items){
+   const i=batch.items.find(x=>x.dish===correction.dish&&x.countryCode===correction.countryCode);
+   if(!i||used.has(i.id)||!i.chatPackage)throw Error("Invalid prompt correction identity");
+   used.add(i.id);validateMasterPrompt(correction.videoPrompt,{photoRequired:true});
+   if(["proposed","review","attention","gemini"].includes(i.state)&&!i.publication&&!i.videoCancelled&&!i.localVideo)changes.push([i,correction.videoPrompt]);else skipped.push(i.dish);
+  }
+  const before=structuredClone(data);
+  try{for(const [i,prompt] of changes)i.videoPrompt=prompt;save();}
+  catch(error){data=before;throw error;}
+  return {updated:changes.length,skipped};
+ }),
  setVideoPrompt:(id,prompt)=>locked(async()=>{
   const i=find(id);if(!["proposed","review","attention","gemini"].includes(i.state)||i.publication)throw Error("Cannot change prompt");
   validateMasterPrompt(prompt,{photoRequired:true});i.videoPrompt=prompt;save();return structuredClone(i);
