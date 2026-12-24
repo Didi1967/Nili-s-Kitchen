@@ -171,3 +171,37 @@ test("bridge failed photo leaves previous state untouched and removes only its o
  await assert.rejects(studio.importBridgePackage({payload,photos,commit:"a".repeat(40)}),/PHOTO_FAILURE/);
  assert.deepEqual(studio.list(),before);assert.deepEqual(fs.readdirSync(dir),["existing.jpg"]);
 });
+
+function validMaster(){
+ const head="Create exactly 8-second cooking film.\nCHEF — MANDATORY:\n30–35 year old female chef. Image 1 is original logo: left chest, name right chest, flag right upper sleeve. Head completely uncovered, hair tied back, short natural nails, no nail polish, natural makeup, no headscarf.\nFORMAT:\n9:16\nSETTING:\nKitchen\nINGREDIENTS:\nFood\nTIMELINE:\n0.0–6.0s: cooking. 6.0–8.0s: still plate.\nCONTINUITY:\nConsistent ingredients.\nPHYSICAL REALISM:\nVisible hands.\nAUTHENTICITY:\nRegional.\nBRANDING:\nOnly on jacket.\nNEGATIVE PROMPT:\nNo duplication.\nAUDIO:\nNatural kitchen ambience, no music.\nFINAL FRAME:\nImage 2 is final dish reference. ";
+ return (head+"Visible practical regional culinary preparation. ".repeat(100)).slice(0,4700).trim();
+}
+test("manual Gemini selection caps two and never submits paid Seedance",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-gemini-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let uploads=0;
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer),videoMedia:{store:async()=>{uploads++;},videoPath:id=>id+".mp4",coverPath:id=>id+".jpg"}});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
+ const [first,second,third,fourth,fifth]=b.items.map(i=>i.id);
+ await studio.approveGemini(first);await studio.approveGemini(second);
+ await assert.rejects(studio.approveGemini(third),/Gemini video limit/);
+ await studio.tick();assert.equal(counts().submissions,0);
+ await studio.cancelPart(first,"recipe");await studio.attachVideo(first,Buffer.from("video"));await studio.approveVideo(first);
+ assert.equal(uploads,1);assert.equal(counts().published,0);assert.equal(studio.localVideoFile(first),first+".mp4");
+ await studio.cancelPart(third,"video");await studio.approveVideo(third);assert.equal(counts().published,1);
+ await studio.cancelPart(fourth,"all");assert.equal(studio.list().batches[0].items.find(i=>i.id===fourth).state,"rejected");
+ await assert.rejects(studio.approveDish(fourth));
+ await studio.approveDish(fifth);await studio.tick();await studio.tick();assert.equal(counts().submissions,1);
+});
+test("prompt correction package modifies prompts only, rejects mismatch and starts no generation",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-correct-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer)});
+ const payload={...chatPackage(),date:"2026-12-24"};
+ await studio.importBridgePackage({payload,photos:new Map(payload.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
+ const before=studio.list(),corrections={version:1,date:payload.date,items:payload.items.map(i=>({dish:i.dish,countryCode:i.countryCode,videoPrompt:validMaster()}))};
+ const bad=structuredClone(corrections);bad.items[8].dish="wrong";
+ await assert.rejects(studio.setVideoPrompts(bad));assert.deepEqual(studio.list(),before);
+ assert.deepEqual(await studio.setVideoPrompts(corrections),{updated:9,skipped:[]});
+ const after=studio.list();assert.deepEqual(after.batches[0].items.map(i=>({...i,videoPrompt:""})),before.batches[0].items.map(i=>({...i,videoPrompt:""})));
+ assert.equal(counts().submissions,0);assert.equal(counts().published,0);
+});

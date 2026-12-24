@@ -3,7 +3,7 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 
 // Single-process persistent queue. Submission is explicit; ambiguous failures are never retried automatically.
-export function createVideoQueue({file,provider,limit=100}){
+export function createVideoQueue({file,provider,referencePhoto,limit=100}){
   let jobs=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):[];
   if(!Array.isArray(jobs))throw new Error("Invalid video queue");
   function save(next){
@@ -22,18 +22,24 @@ export function createVideoQueue({file,provider,limit=100}){
   const polling=new Set();
   return {
     list:()=>structuredClone(jobs),
-    enqueue(prompt){
+    enqueue(prompt,{referenceId}={}){
       if(typeof prompt!=="string"||!prompt.trim()||prompt.length>=5000)throw new Error("Invalid prompt");
       if(jobs.filter(j=>["queued","submitting","submitted","running"].includes(j.state)).length>=limit)throw new Error("Queue capacity reached");
-      const j={id:randomUUID(),prompt:prompt.trim(),state:"queued",createdAt:new Date().toISOString()};
+      if(referenceId!==undefined&&(!/^[0-9a-f-]{36}$/.test(referenceId)||typeof referencePhoto!=="function"))throw Error("Invalid reference identity");
+      const j={id:randomUUID(),prompt:prompt.trim(),...(referenceId?{referenceId}:{}),state:"queued",createdAt:new Date().toISOString()};
       save([...jobs,j]);return structuredClone(j);
     },
     async submit(id){
       const j=get(id);
       if(j.state!=="queued")throw new Error("Job is not queued");
       if(!provider.configured())throw new Error("Provider not configured");
+      let input;
+      try{
+        input={prompt:j.prompt,...(j.referenceId?{referencePhoto:referencePhoto(j.referenceId)}:{})};
+        provider.validate?.(input);
+      }catch{return update(id,{state:"failed",problem:"VIDEO_PREFLIGHT_FAILED"});}
       update(id,{state:"submitting"});
-      try{const result=await provider.submit({prompt:j.prompt});return update(id,{state:"submitted",providerId:result.id});}
+      try{const result=await provider.submit(input);return update(id,{state:"submitted",providerId:result.id});}
       catch{ return update(id,{state:"uncertain"}); }
     },
     async refresh(id){

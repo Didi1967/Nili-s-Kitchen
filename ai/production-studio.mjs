@@ -3,6 +3,7 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
 import {validateChatPackage} from "./production-chat-package.mjs";
+import {validateMasterPrompt} from "./video-master-prompt.mjs";
 
 // Never persist raw provider messages, requests, prompts, or credentials.
 export function previewErrorCode(error){
@@ -20,7 +21,7 @@ export function previewErrorCode(error){
  return "PREVIEW_UNKNOWN_ERROR";
 }
 
-export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,clock=()=>new Date()}){
+export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,videoMedia,strictVideoPrompt=false,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
  for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}if(i.previewState==="preparing"){i.previewState="attention";save();}}
@@ -200,15 +201,63 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   return {date:payload.date,items:prepared.map(i=>({id:i.id,photoReady:true}))};
  }),
  queuePreviews:date=>locked(async()=>{if(chatMode)throw Error("ChatGPT package required");const batch=data.batches.find(b=>b.date===date);if(!batch)throw Error("Batch not found");if(typeof generatePhoto!=="function"||typeof describeDishes!=="function")throw Error("Preview unavailable");queuePreviews(batch,true);return structuredClone(batch);}),
- approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed")throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>x.approvedAt||!["proposed","rejected"].includes(x.state)).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.state="approved";save();return structuredClone(i);}),
- reject:id=>locked(async()=>{const i=find(id);if(!["proposed","review"].includes(i.state))throw Error("Cannot reject");i.state="rejected";save();}),
+ approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true});const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>(x.approvedAt||!["proposed","rejected"].includes(x.state))&&(!x.videoProvider||x.videoProvider==="seedance")&&!x.videoCancelled).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
+ setVideoPrompts:payload=>locked(async()=>{
+  if(payload?.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date)||!Array.isArray(payload.items)||payload.items.length!==9)throw Error("Invalid prompt correction package");
+  const batch=data.batches.find(b=>b.date===payload.date);
+  if(!batch||batch.items.length!==9)throw Error("Invalid prompt correction batch");
+  const used=new Set(),changes=[],skipped=[];
+  for(const correction of payload.items){
+   const i=batch.items.find(x=>x.dish===correction.dish&&x.countryCode===correction.countryCode);
+   if(!i||used.has(i.id)||!i.chatPackage)throw Error("Invalid prompt correction identity");
+   used.add(i.id);validateMasterPrompt(correction.videoPrompt,{photoRequired:true});
+   if(["proposed","review","attention","gemini"].includes(i.state)&&!i.publication&&!i.videoCancelled&&!i.localVideo)changes.push([i,correction.videoPrompt]);else skipped.push(i.dish);
+  }
+  const before=structuredClone(data);
+  try{for(const [i,prompt] of changes)i.videoPrompt=prompt;save();}
+  catch(error){data=before;throw error;}
+  return {updated:changes.length,skipped};
+ }),
+ setVideoPrompt:(id,prompt)=>locked(async()=>{
+  const i=find(id);if(!["proposed","review","attention","gemini"].includes(i.state)||i.publication)throw Error("Cannot change prompt");
+  validateMasterPrompt(prompt,{photoRequired:true});i.videoPrompt=prompt;save();return structuredClone(i);
+ }),
+ approveGemini:id=>locked(async()=>{
+  const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>x.videoProvider==="gemini"&&x.approvedAt).length>=2)throw Error("Gemini video limit");
+  await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="gemini";i.state="gemini";save();return structuredClone(i);
+ }),
+ attachVideo:(id,bytes)=>locked(async()=>{
+  const i=find(id);if(!videoMedia||!["gemini","review"].includes(i.state)||i.videoCancelled||i.localVideo)throw Error("Video upload not available");
+  await videoMedia.store(id,bytes);i.localVideo=true;i.state="review";save();return structuredClone(i);
+ }),
+ localVideoFile:(id,cover=false)=>{const i=find(id);if(!videoMedia||!i.localVideo||i.videoCancelled||i.state==="rejected")throw Error("Video unavailable");return cover?videoMedia.coverPath(id):videoMedia.videoPath(id);},
+ cancelPart:(id,part)=>locked(async()=>{
+  const i=find(id);if(!["proposed","approved","attention","review","gemini","video","recipe_review"].includes(i.state)||i.publication||!["recipe","video","all"].includes(part))throw Error("Cannot cancel");
+  if(part==="recipe"){if(i.videoCancelled)throw Error("Cannot cancel both separately");i.recipeCancelled=true;save();return structuredClone(i);}
+  if(i.state==="video"){const j=queue.list().find(x=>x.id===i.jobId);if(j?.state==="queued")queue.cancel(i.jobId);else if(j&&["submitted","running","submitting","uncertain"].includes(j.state))throw Error("Video already submitted");}
+  i.videoCancelled=true;
+  if(part==="all"||i.recipeCancelled){i.recipeCancelled=true;i.state="rejected";}else{i.state="recipe_review";}
+  save();return structuredClone(i);
+ }),
+ retryVideo:id=>locked(async()=>{
+  const i=find(id);if(!["review","attention"].includes(i.state)||i.publication||i.videoCancelled||i.localVideo||i.videoProvider==="gemini"||!i.approvedAt)throw Error("Cannot retry video");
+  const old=queue.list().find(x=>x.id===i.jobId);if(old&&!["succeeded","failed","cancelled"].includes(old.state))throw Error("Video already submitted");
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  const today=day();const daily=data.batches.flatMap(b=>b.items).reduce((n,x)=>n+(x.submissionDay===today?1:0)+(x.previousAttempts||[]).filter(a=>a.day===today).length,0);
+  if(daily>=7)throw Error("Seven video limit");
+  i.previousAttempts??=[];if(i.jobId||i.submissionDay)i.previousAttempts.push({jobId:i.jobId,day:i.submissionDay,videoUrl:i.videoUrl});
+  delete i.jobId;delete i.videoUrl;delete i.submissionDay;delete i.problem;delete i.reviewNotifiedAt;delete i.reviewNotificationAttemptAt;i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);
+ }),
+ reject:id=>locked(async()=>{const i=find(id);if(!["proposed","review"].includes(i.state))throw Error("Cannot reject");i.state="rejected";i.recipeCancelled=true;i.videoCancelled=true;save();}),
  tick:()=>locked(async()=>{for(const i of data.batches.flatMap(b=>b.items)){
- if(i.state==="approved"){i.state="preparing";save();try{await duplicate(i);if(chatMode){if(!i.chatPackage||!i.draft||!i.videoPrompt||!i.photoReady)throw Error("ChatGPT package required");}else{i.draft=await recipeClient.generate({dish:i.dish,country:i.country,language:"tr"});}await duplicate(i);if(!chatMode&&generatePhoto&&!i.photoReady){try{await generatePhoto(i);i.photoReady=true;}catch{i.photoReady=false;}save();}const prompt=chatMode?i.videoPrompt:await makePrompt(i);i.jobId=queue.enqueue(prompt).id;i.state="video";save();}catch{i.state="attention";i.problem="Tarif veya video hazırlığı tamamlanamadı";save();}}
- if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){const today=day();if(data.batches.flatMap(b=>b.items).filter(x=>x.submissionDay===today).length>=7)continue;i.submissionDay=today;save();j=await queue.submit(j.id);}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";save();}}
+ if(i.state==="approved"){i.state="preparing";save();try{await duplicate(i);if(chatMode){if(!i.chatPackage||!i.draft||!i.videoPrompt||!i.photoReady)throw Error("ChatGPT package required");}else{i.draft=await recipeClient.generate({dish:i.dish,country:i.country,language:"tr"});}await duplicate(i);if(!chatMode&&generatePhoto&&!i.photoReady){try{await generatePhoto(i);i.photoReady=true;}catch{i.photoReady=false;}save();}const prompt=chatMode?i.videoPrompt:await makePrompt(i);i.jobId=queue.enqueue(prompt,photoPath&&i.photoReady?{referenceId:i.id}:undefined).id;i.state="video";save();}catch{i.state="attention";i.problem="Tarif veya video hazırlığı tamamlanamadı";save();}}
+ if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){const today=day();if(data.batches.flatMap(b=>b.items).reduce((n,x)=>n+(x.submissionDay===today?1:0)+(x.previousAttempts||[]).filter(a=>a.day===today).length,0)>=7)continue;i.submissionDay=today;save();j=await queue.submit(j.id);if(j.problem==="VIDEO_PREFLIGHT_FAILED"){delete i.submissionDay;save();}}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";save();}}
  }await previewTick();}),
  photoFile:id=>{const i=find(id);if(!i.photoReady||!photoPath)throw Error("Photo unavailable");return photoPath(id);},
  attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}),
- approveVideo:id=>locked(async()=>{const i=find(id);if(i.state!=="review")throw Error("Video not ready");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
+ approveVideo:id=>locked(async()=>{const i=find(id);if(!["review","recipe_review"].includes(i.state))throw Error("Video not ready");if(i.recipeCancelled){if(i.state!=="review")throw Error("Video not ready");i.state="video_approved";save();return structuredClone(i);}if(!i.draft)throw Error("Recipe draft required");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
  };
 }
 

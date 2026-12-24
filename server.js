@@ -5853,6 +5853,7 @@ if (process.env.NILI_AI_ENABLED === "true") {
     });
     mountProductionRoutes(app,{...production,enabled:true,
       photoUpload:multer({storage:multer.memoryStorage(),limits:{fileSize:20*1024*1024,files:1}}).single("photo"),
+      videoUpload:multer({storage:multer.memoryStorage(),limits:{fileSize:40*1024*1024,files:1}}).single("video"),
       notify:message=>sendMailSafe({to:firstConfiguredEmail(getAdminAlertEmail()),
         subject:message.type==="proposal"?"Nili’s Kitchen — Günün 9 yemeği":"Nili’s Kitchen — Videolar onay bekliyor",
         text:message.date+"\n"+message.items.map(i=>i.country+" — "+i.dish).join("\n")+"\nhttps://niliskitchen.com/admin.html"}),
