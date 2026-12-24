@@ -15,9 +15,12 @@ export function createProductionVideoMedia(directory,{probe=exec,extract=exec}={
   let videoCreated=false,coverCreated=false;
   try{
    fs.writeFileSync(temp,bytes,{mode:0o600,flag:"wx"});
-   const result=await probe("ffprobe",["-v","error","-protocol_whitelist","file","-show_entries","format=duration,format_name:stream=codec_type,width,height,rotation:stream_side_data=rotation","-of","json",temp],{timeout:15000,maxBuffer:32768});
+   const result=await probe("ffprobe",["-v","error","-protocol_whitelist","file","-show_format","-show_streams","-of","json",temp],{timeout:15000,maxBuffer:262144});
    const json=JSON.parse(result.stdout),duration=Number(json.format?.duration),video=json.streams?.find(s=>s.codec_type==="video");
-   if(!video||!Number.isFinite(duration)||Math.abs(duration-8)>0.12||video.width<360||video.height<640||Math.abs(video.width/video.height-9/16)>0.005||video.side_data_list?.some(s=>s.rotation))throw Error("Video must be 8 seconds and 9:16");
+   // Full stream metadata is supported by older FFprobe versions too.
+   // Rotation can be encoded as a legacy tag or display-matrix side data.
+   const rotations=[video?.tags?.rotate,video?.rotation,...(video?.side_data_list??[]).map(s=>s.rotation)].filter(v=>v!==undefined&&v!==null);
+   if(!video||!Number.isFinite(video.width)||!Number.isFinite(video.height)||!Number.isFinite(duration)||Math.abs(duration-8)>0.12||video.width<360||video.height<640||Math.abs(video.width/video.height-9/16)>0.005||rotations.some(v=>!Number.isFinite(Number(v))||Number(v)%360!==0))throw Error("Video must be 8 seconds and 9:16");
    await extract("ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file","-ss","7.85","-i",temp,"-frames:v","1","-q:v","2",frame],{timeout:15000,maxBuffer:32768});
    if(!fs.statSync(frame).size)throw Error("Missing final frame");
    fs.chmodSync(frame,0o600);fs.linkSync(temp,target);videoCreated=true;fs.linkSync(frame,cover);coverCreated=true;

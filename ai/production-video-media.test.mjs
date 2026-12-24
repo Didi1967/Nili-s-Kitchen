@@ -18,3 +18,16 @@ test("silent fixture 8s vertical MP4 and its actual closing frame are stored ato
  const other="12345678-1234-1234-1234-123456789abd";await assert.rejects(media.store(other,fs.readFileSync(wrong)),/Video must be 8 seconds/);
  assert.equal(fs.existsSync(media.videoPath(other)),false);
 });
+
+test("legacy FFprobe stream metadata rejects rotated videos without archive writes",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-video-legacy-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const id="12345678-1234-1234-1234-123456789abc",bytes=Buffer.from("0000ftyp0000");
+ for(const extra of [{tags:{rotate:"90"}},{side_data_list:[{rotation:-90}]},{tags:{rotate:"invalid"}},{width:undefined}]){
+  const media=createProductionVideoMedia(dir,{probe:async(bin,args)=>{
+   assert.equal(bin,"ffprobe");assert.ok(args.includes("-show_streams"));assert.ok(args.includes("-show_format"));assert.ok(!args.includes("-show_entries"));
+   return {stdout:JSON.stringify({format:{duration:"8",format_name:"mov,mp4"},streams:[{codec_type:"video",width:360,height:640,...extra}]})};
+  },extract:async()=>assert.fail("Rejected video must not extract a frame")});
+  await assert.rejects(media.store(id,bytes),/Video must be 8 seconds/);
+  assert.deepEqual(fs.readdirSync(dir),[]);
+ }
+});
