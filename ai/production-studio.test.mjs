@@ -145,3 +145,29 @@ test("invalid, duplicate and conflicting chat packages never write partial batch
  good.replaceUnapproved=true;const b=await studio.importChatPackage(good);
  assert.notEqual(b.items[0].id,a.items[0].id);
 });
+
+
+test("bridge imports all photos atomically and same commit never duplicates a batch",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-bridge-atomic-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let attempts=0;const forbidden=()=>{throw Error("Unexpected OpenAI call");};
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>{attempts++;fs.writeFileSync(path.join(dir,id+".jpg"),buffer,{flag:"wx"});},selectDishes:forbidden,generatePhoto:forbidden,recipeClient:{generate:forbidden},makePrompt:forbidden});
+ const payload={...chatPackage(),date:"2026-12-24"},photos=new Map(payload.items.map(i=>[i.photoFile,Buffer.from("photo")]));
+ const commit="a".repeat(40);
+ const result=await studio.importBridgePackage({payload,photos,commit});assert.equal(result.items.length,9);
+ assert.equal(attempts,9);assert.equal(studio.list().batches[0].bridgeCommit,commit);
+ assert.ok(studio.list().batches[0].items.every(i=>i.photoReady&&i.draft&&i.videoPrompt));
+ await studio.tick();assert.equal(counts().submissions,0);assert.equal(counts().published,0);
+ assert.equal((await studio.importBridgePackage({payload,photos,commit})).alreadyImported,true);assert.equal(attempts,9);
+ await studio.approveDish(result.items[0].id);await studio.tick();await studio.tick();assert.equal(counts().submissions,1);assert.equal(counts().published,0);
+ await assert.rejects(studio.importBridgePackage({payload,photos,commit:"b".repeat(40)}),/Batch already approved/);
+ await studio.approveVideo(result.items[0].id);assert.equal(counts().published,1);
+});
+test("bridge failed photo leaves previous state untouched and removes only its own staged files",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-bridge-rollback-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let attempts=0;const {studio}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>{fs.writeFileSync(path.join(dir,id+".jpg"),buffer,{flag:"wx"});if(++attempts===4)throw Error("PHOTO_FAILURE");}});
+ await studio.importChatPackage(chatPackage());
+ const before=studio.list(),payload={...chatPackage(),date:"2026-12-24"},photos=new Map(payload.items.map(i=>[i.photoFile,Buffer.from("photo")]));
+ fs.writeFileSync(path.join(dir,"existing.jpg"),"keep");
+ await assert.rejects(studio.importBridgePackage({payload,photos,commit:"a".repeat(40)}),/PHOTO_FAILURE/);
+ assert.deepEqual(studio.list(),before);assert.deepEqual(fs.readdirSync(dir),["existing.jpg"]);
+});

@@ -4,10 +4,13 @@ import {createVideoQueue} from "./video-queue.mjs";
 import {createProductionStudio} from "./production-studio.mjs";
 import {createProductionEditor} from "./production-editor.mjs";
 import {createProductionContent} from "./production-content.mjs";
+import {createProductionBridge} from "./production-bridge.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
-export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true"}){
+export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true",bridgeEnabled=process.env.NILI_PRODUCTION_BRIDGE_ENABLED==="true",bridgeRepo=process.env.NILI_PRODUCTION_BRIDGE_REPO,bridgeToken=process.env.NILI_PRODUCTION_BRIDGE_TOKEN,conversationUrl=process.env.NILI_PRODUCTION_CHAT_URL}){
+ // Bridge mode can only import chat-approved files; it must never schedule paid OpenAI generation.
+ chatMode=chatMode||bridgeEnabled;
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
  const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
  const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider});
@@ -43,5 +46,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
   xlsx.utils.book_append_sheet(workbook,xlsx.utils.aoa_to_sheet([["Nili’s Kitchen"],["Yeni Tarif Yükleme"],HEADERS,...rows]),"Yeni Tarif Yükleme");
   return xlsx.write(workbook,{bookType:"xlsx",type:"buffer"});
  }
- return {studio,exportBatch,chatMode};
+ const bridge=createProductionBridge({studio,repo:bridgeRepo,token:bridgeToken,conversationUrl,enabled:bridgeEnabled,chatMode});
+ return {studio,exportBatch,chatMode,bridge};
 }
+

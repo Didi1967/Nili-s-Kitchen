@@ -3317,15 +3317,17 @@ async function act(id,action){await req("/"+encodeURIComponent(id)+"/"+action,{m
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status.textContent=e.message}finally{busy=false}}
 async function load(){
  const data=await (await req()).json();latestData=data;
- const chat=Boolean(data.chatMode);
- el("productionHeading").textContent=chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
- el("productionHelp").textContent=chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
+ const chat=Boolean(data.chatMode),bridge=data.bridge;
+ el("productionHeading").textContent=bridge?.enabled?"ChatGPT Üretim Aktarımı":chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
+ el("productionHelp").textContent=bridge?.enabled?"Bu sohbeti açın ve kopyalanan isteği gönderin. Sohbette OK onayından sonra 9 yemek ve fotoğrafı otomatik alınır. İlk onay Seedance, ikinci onay yayın.":chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
  el("productionPropose").hidden=chat;
  el("productionChatRequest").hidden=!chat;
+ el("productionChatRequest").disabled=Boolean(bridge?.enabled&&(!bridge.configured||!bridge.conversationUrl));
  el("productionPackage").hidden=!chat;
  const legacy=el("legacyRecipeCard")||el("aiRecipeForm")?.closest(".admin-table-card");if(legacy)legacy.hidden=chat;
  for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
- status.textContent=data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
+ status.textContent=bridge?.enabled?(!bridge.configured?"Özel aktarım deposu henüz yapılandırılmadı.":!bridge.conversationUrl?"ChatGPT sohbet bağlantısı henüz ayarlanmadı.":bridge.state==="ready"?"9 yemek ve fotoğraf otomatik alındı — onay bekliyor.":bridge.state==="receiving"?"Fotoğraflar alınıyor: "+bridge.received+" / 9":bridge.state==="attention"?"Aktarım durdu: "+bridge.code:"Sohbet onayı ve paket bekleniyor; OpenAI API kullanılmaz."):data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
+ if(bridge?.enabled&&bridge.state==="attention")root.append(button("Aktarımı tekrar kontrol et",async()=>{await req("/bridge/retry",{method:"POST"});await load()}));
  for(const batch of [...data.batches].reverse()){
   const box=node("section");box.style.margin="18px 0";
   const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt).length);
@@ -3396,9 +3398,11 @@ el("productionChatRequest").onclick=()=>{
  const date=almatyDate();
  const current=latestData?.batches.find(b=>b.date===date);
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
- const task="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan 9 farklı ülkeden yemek, fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance için 4500–4999 karakter video promptu. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve dokuz ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut öneriler (mükerrer kontrolünden sonra kullan veya değiştir): "+list:"");
- window.open("https://chatgpt.com/","_blank","noopener");
- if(navigator.clipboard)navigator.clipboard.writeText(task).then(()=>{status.textContent="İstek kopyalandı. Nili’s Kitchen sohbetine yapıştırıp gönderin."}).catch(()=>window.prompt("Bu isteği kopyalayın:",task));
+ const bridge=latestData?.bridge;
+ const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan 9 farklı ülkeden yemek, fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance için 4500–4999 karakter video promptu. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve dokuz ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut öneriler (mükerrer kontrolünden sonra kullan veya değiştir): "+list:"");
+ const task=bridge?.enabled?baseTask+" Ben OK demeden hiçbir aktarım yapma. OK sonrası yalnızca özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki 9 eşleşen fotoğrafı aktar. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü. Seedance veya yayın başlatma.":baseTask;
+ window.open(bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/","_blank","noopener");
+ if(navigator.clipboard)navigator.clipboard.writeText(task).then(()=>{status.textContent="Sohbet açıldı. Kopyalanan isteği yapıştırıp gönderin."}).catch(()=>window.prompt("Bu isteği kopyalayın:",task));
  else window.prompt("Bu isteği kopyalayın:",task);
 };
 el("productionPackage").onclick=()=>el("productionPackageFiles").click();
@@ -3429,8 +3433,16 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
  }
  await load();status.textContent="9 yemek ve fotoğraf hazır. Onayınızı bekliyor.";
 });
-setInterval(()=>{if(el("panelAi").classList.contains("active")&&!root.querySelector("input[type=file]")&&!root.querySelector("video"))run(load)},60000);
+setInterval(()=>{
+ if(!el("panelAi").classList.contains("active"))return;
+ if(latestData?.bridge?.enabled){
+  if([...root.querySelectorAll("input[type=file]")].some(i=>i.files?.length)||[...root.querySelectorAll("video")].some(v=>!v.paused&&!v.ended))return;
+  run(load);return;
+ }
+ if(!root.querySelector("input[type=file]")&&!root.querySelector("video"))run(load);
+},60000);
 })();
 </script>
 </body>
 </html>
+
