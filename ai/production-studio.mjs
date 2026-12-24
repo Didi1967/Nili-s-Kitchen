@@ -21,7 +21,7 @@ export function previewErrorCode(error){
  return "PREVIEW_UNKNOWN_ERROR";
 }
 
-export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,videoMedia,strictVideoPrompt=false,clock=()=>new Date()}){
+export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,videoMedia,archiveDownload,strictVideoPrompt=false,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
  for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}if(i.previewState==="preparing"){i.previewState="attention";save();}}
@@ -33,6 +33,12 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  function save(){fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});const tmp=file+"."+randomUUID();fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:"wx"});fs.renameSync(tmp,file);}
  const key=titleKey;
  const day=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).format(clock());
+ async function archiveForApproval(i){
+  if(!archiveDownload||i.videoCancelled||i.localVideo)return;
+  if(!videoMedia||i.videoProvider==="gemini"||!i.videoUrl)throw Error("Video archive required");
+  try{await videoMedia.store(i.id,await archiveDownload(i.videoUrl));}catch{throw Error("Video archive required");}
+  i.localVideo=true;save();
+ }
  const find=id=>{const item=data.batches.flatMap(b=>b.items).find(i=>i.id===id);if(!item)throw Error("Unknown item");return item;};
  async function locked(fn){if(busy)throw Error("Studio busy");busy=true;try{return await fn();}finally{busy=false;}}
  function normalizePreview(value){
@@ -257,7 +263,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }await previewTick();}),
  photoFile:id=>{const i=find(id);if(!i.photoReady||!photoPath)throw Error("Photo unavailable");return photoPath(id);},
  attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}),
- approveVideo:id=>locked(async()=>{const i=find(id);if(!["review","recipe_review"].includes(i.state))throw Error("Video not ready");if(i.recipeCancelled){if(i.state!=="review")throw Error("Video not ready");i.state="video_approved";save();return structuredClone(i);}if(!i.draft)throw Error("Recipe draft required");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
+ approveVideo:id=>locked(async()=>{const i=find(id);if(!["review","recipe_review"].includes(i.state))throw Error("Video not ready");if(i.recipeCancelled){if(i.state!=="review")throw Error("Video not ready");await archiveForApproval(i);i.state="video_approved";save();return structuredClone(i);}if(!i.draft)throw Error("Recipe draft required");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);await archiveForApproval(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
  };
 }
 

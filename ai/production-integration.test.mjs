@@ -23,7 +23,7 @@ test("production integration completes two approvals, photo, workbook and protec
  const provider={configured:()=>true,submit:async()=>{submits++;return{id:"task"}},status:async()=>({status:"succeeded",videoUrl:"https://example.com/v.mp4"})};
  const readApproved=()=>JSON.parse(fs.readFileSync(live,"utf8"));
  const {studio,exportBatch}=createProductionIntegration({xlsx,sharp,client,model:"mock",imageModel:"mock",provider,privateDir:path.join(dir,"private"),masterFile:"mock",catalogFiles:[live],mediaDir,
- buildRecipe:(row,headers)=>{const r=Object.fromEntries(headers.map((h,i)=>[h,row[i]]));return {title:r["Türkçe Ad"],mediaUrl:r["Fotoğraf"]}},
+ archiveDownload:null,buildRecipe:(row,headers)=>{const r=Object.fromEntries(headers.map((h,i)=>[h,row[i]]));return {title:r["Türkçe Ad"],mediaUrl:r["Fotoğraf"]}},
  readApproved,writeApproved:rows=>fs.writeFileSync(live,JSON.stringify(rows)),nextRecipeId:()=>"NK0001"});
  const b=await studio.propose();assert.equal(b.items.length,9);const id=b.items[0].id;
  assert.equal(submits,0);await assert.rejects(studio.approveVideo(id));

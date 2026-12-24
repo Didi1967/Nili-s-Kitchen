@@ -205,3 +205,13 @@ test("prompt correction package modifies prompts only, rejects mismatch and star
  const after=studio.list();assert.deepEqual(after.batches[0].items.map(i=>({...i,videoPrompt:""})),before.batches[0].items.map(i=>({...i,videoPrompt:""})));
  assert.equal(counts().submissions,0);assert.equal(counts().published,0);
 });
+test("final approval archives existing Seedance result before publicity; failure leaves review and no new paid job",async t=>{
+ let fail=true,archives=0;
+ const {studio,counts}=fixture(t,{archiveDownload:async url=>{assert.equal(url,"https://example.com/video");if(fail)throw Error("download failed");return Buffer.from("video")},videoMedia:{store:async()=>{archives++;}}});
+ const b=await studio.propose(),id=b.items[0].id;
+ await studio.approveDish(id);await studio.tick();await studio.tick();
+ await assert.rejects(studio.approveVideo(id),/Video archive required/);
+ assert.equal(studio.list().batches[0].items[0].state,"review");assert.equal(counts().published,0);assert.equal(counts().submissions,1);
+ fail=false;await studio.approveVideo(id);
+ assert.equal(archives,1);assert.equal(counts().published,1);assert.equal(counts().submissions,1);assert.equal(studio.list().batches[0].items[0].localVideo,true);
+});
