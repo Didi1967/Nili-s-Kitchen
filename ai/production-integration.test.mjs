@@ -10,7 +10,7 @@ test("production integration completes two approvals, photo, workbook and protec
  const mediaDir=path.join(dir,"media");fs.mkdirSync(mediaDir);const live=path.join(dir,"approved.json");fs.writeFileSync(live,"[]");
  const workbook={Sheets:{"Tarifler":[["Orijinal Ad","Türkçe Ad","Ana Ülke"],["Old meal","Eski yemek","Türkiye"]],"Yeni Tarif Yükleme":[HEADERS],"Sisteme Aktarım":[["Yemek Adı","Ülke / Bölge / Mutfak"]],"Harici Tarif Arşivi":[["Harici Tarif Başlığı","Ülke / Bölge","Mutfak"]]}};
  const xlsx={readFile:()=>workbook,utils:{sheet_to_json:s=>s.map(r=>[...r]),book_new:()=>({}),aoa_to_sheet:r=>r,book_append_sheet:(w,s,n)=>w[n]=s},write:w=>Buffer.from(JSON.stringify(w))};
- const fields=Object.fromEntries(HEADERS.map(k=>[k,"Test "+k]));
+ const fields=Object.fromEntries(HEADERS.map(k=>[k,"Test "+k]));fields["Zorluk"]="Orta";
  const codes=["TR","FR","IT","JP","BR","DE","VN","MX","AT"];
  const candidates=codes.map((countryCode,i)=>({dish:"Unique dish "+i,country:"Country "+i,countryCode}));
  const client={chat:{completions:{create:async req=>{
