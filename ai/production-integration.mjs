@@ -4,12 +4,13 @@ import {createVideoQueue} from "./video-queue.mjs";
 import {createProductionStudio} from "./production-studio.mjs";
 import {createProductionEditor} from "./production-editor.mjs";
 import {createProductionContent} from "./production-content.mjs";
+import {downloadProviderVideo} from "./public-recipe-video.mjs";
 import {createProductionVideoMedia} from "./production-video-media.mjs";
 import {createProductionBridge} from "./production-bridge.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
-export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true",bridgeEnabled=process.env.NILI_PRODUCTION_BRIDGE_ENABLED==="true",bridgeRepo=process.env.NILI_PRODUCTION_BRIDGE_REPO,bridgeToken=process.env.NILI_PRODUCTION_BRIDGE_TOKEN,conversationUrl=process.env.NILI_PRODUCTION_CHAT_URL}){
+export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,archiveDownload=downloadProviderVideo,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true",bridgeEnabled=process.env.NILI_PRODUCTION_BRIDGE_ENABLED==="true",bridgeRepo=process.env.NILI_PRODUCTION_BRIDGE_REPO,bridgeToken=process.env.NILI_PRODUCTION_BRIDGE_TOKEN,conversationUrl=process.env.NILI_PRODUCTION_CHAT_URL}){
  // Bridge mode can only import chat-approved files; it must never schedule paid OpenAI generation.
  chatMode=chatMode||bridgeEnabled;
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
@@ -18,7 +19,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  strictVideoPrompt:typeof provider.validate==="function",videoMedia:createProductionVideoMedia(path.join(privateDir,"videos")),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  archiveDownload,strictVideoPrompt:typeof provider.validate==="function",videoMedia:createProductionVideoMedia(path.join(privateDir,"videos")),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();

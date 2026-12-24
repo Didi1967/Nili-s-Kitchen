@@ -3928,6 +3928,7 @@ async function openRecipe(id){
     </article>
   `;
 
+  window.attachPublishedProductionVideo?.(recipeFullPageBody,recipe,window.API_BASE,currentLang);
   if(recipeFullPage){
     recipeFullPage.setAttribute("aria-hidden", "false");
   }
@@ -3999,6 +4000,7 @@ async function openRecipe(id){
     </article>
   `;
 
+  window.attachPublishedProductionVideo?.(recipeFullPageBody,recipe,window.API_BASE,currentLang);
   if(recipeFullPage){
     recipeFullPage.setAttribute("aria-hidden", "false");
   }

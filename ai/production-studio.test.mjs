@@ -14,13 +14,12 @@ function fixture(t,overrides={}){
  publish:async()=>{published++;},...overrides});
  return {studio,counts:()=>({submissions,published})};
 }
-test("two approvals and seven video cap",async t=>{
+test("two approvals and no application-level Seedance cap",async t=>{
  const {studio,counts}=fixture(t);const b=await studio.propose();assert.equal(b.items.length,9);assert.deepEqual(await studio.propose(),b);
  await studio.tick();assert.equal(counts().submissions,0);
- for(const i of b.items.slice(0,7))await studio.approveDish(i.id);
- await assert.rejects(studio.approveDish(b.items[7].id));
+ for(const i of b.items)await studio.approveDish(i.id);
  await assert.rejects(studio.approveVideo(b.items[0].id));
- await studio.tick();await studio.tick();assert.equal(counts().submissions,7);assert.equal(counts().published,0);
+ await studio.tick();await studio.tick();assert.equal(counts().submissions,9);assert.equal(counts().published,0);
  await studio.approveVideo(b.items[0].id);assert.equal(counts().published,1);
  await assert.rejects(studio.approveVideo(b.items[0].id));
 });
@@ -125,10 +124,9 @@ test("chat mode imports nine complete records without OpenAI; only approved Seed
  const retry=await studio.importChatPackage(pack);
  assert.equal(retry.items[0].id,result.items[0].id);assert.equal(retry.items[0].photoReady,true);
  for(const i of retry.items.slice(1))await studio.attachPhoto(i.id,Buffer.from("photo"));
- for(const i of retry.items.slice(0,7))await studio.approveDish(i.id);
- await assert.rejects(studio.approveDish(retry.items[7].id),/Seven video limit/);
+ for(const i of retry.items)await studio.approveDish(i.id);
  await assert.rejects(studio.importChatPackage(pack),/Batch already approved/);
- await studio.tick();await studio.tick();assert.equal(counts().submissions,7);assert.equal(counts().published,0);
+ await studio.tick();await studio.tick();assert.equal(counts().submissions,9);assert.equal(counts().published,0);
  await studio.approveVideo(retry.items[0].id);assert.equal(counts().published,1);
 });
 test("invalid, duplicate and conflicting chat packages never write partial batches",async t=>{
@@ -176,7 +174,7 @@ function validMaster(){
  const head="Create exactly 8-second cooking film.\nCHEF — MANDATORY:\n30–35 year old female chef. Image 1 is original logo: left chest, name right chest, flag right upper sleeve. Head completely uncovered, hair tied back, short natural nails, no nail polish, natural makeup, no headscarf.\nFORMAT:\n9:16\nSETTING:\nKitchen\nINGREDIENTS:\nFood\nTIMELINE:\n0.0–6.0s: cooking. 6.0–8.0s: still plate.\nCONTINUITY:\nConsistent ingredients.\nPHYSICAL REALISM:\nVisible hands.\nAUTHENTICITY:\nRegional.\nBRANDING:\nOnly on jacket.\nNEGATIVE PROMPT:\nNo duplication.\nAUDIO:\nNatural kitchen ambience, no music.\nFINAL FRAME:\nImage 2 is final dish reference. ";
  return (head+"Visible practical regional culinary preparation. ".repeat(100)).slice(0,4700).trim();
 }
-test("manual Gemini selection caps two and never submits paid Seedance",async t=>{
+test("manual Gemini selection has no two-meal cap and never submits paid Seedance",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-gemini-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  let uploads=0;
  const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer),videoMedia:{store:async()=>{uploads++;},videoPath:id=>id+".mp4",coverPath:id=>id+".jpg"}});
@@ -184,7 +182,7 @@ test("manual Gemini selection caps two and never submits paid Seedance",async t=
  const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
  const [first,second,third,fourth,fifth]=b.items.map(i=>i.id);
  await studio.approveGemini(first);await studio.approveGemini(second);
- await assert.rejects(studio.approveGemini(third),/Gemini video limit/);
+ await studio.approveGemini(third);
  await studio.tick();assert.equal(counts().submissions,0);
  await studio.cancelPart(first,"recipe");await studio.attachVideo(first,Buffer.from("video"));await studio.approveVideo(first);
  assert.equal(uploads,1);assert.equal(counts().published,0);assert.equal(studio.localVideoFile(first),first+".mp4");
@@ -204,4 +202,106 @@ test("prompt correction package modifies prompts only, rejects mismatch and star
  assert.deepEqual(await studio.setVideoPrompts(corrections),{updated:9,skipped:[]});
  const after=studio.list();assert.deepEqual(after.batches[0].items.map(i=>({...i,videoPrompt:""})),before.batches[0].items.map(i=>({...i,videoPrompt:""})));
  assert.equal(counts().submissions,0);assert.equal(counts().published,0);
+});
+test("final approval archives existing Seedance result before publicity; failure leaves review and no new paid job",async t=>{
+ let fail=true,archives=0;
+ const {studio,counts}=fixture(t,{archiveDownload:async url=>{assert.equal(url,"https://example.com/video");if(fail)throw Error("download failed");return Buffer.from("video")},videoMedia:{store:async()=>{archives++;}}});
+ const b=await studio.propose(),id=b.items[0].id;
+ await studio.approveDish(id);await studio.tick();await studio.tick();
+ await assert.rejects(studio.approveVideo(id),/Video archive required/);
+ assert.equal(studio.list().batches[0].items[0].state,"review");assert.equal(counts().published,0);assert.equal(counts().submissions,1);
+ fail=false;await studio.approveVideo(id);
+ assert.equal(archives,1);assert.equal(counts().published,1);assert.equal(counts().submissions,1);assert.equal(studio.list().batches[0].items[0].localVideo,true);
+});
+test("provider choice and explicit retries remain independent on the same day",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-unlimited-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let retired=0;
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer),videoMedia:{store:async()=>{},retire:()=>({id:"archive-"+(++retired),rollback(){}})}});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"b".repeat(40)});
+ const ids=b.items.map(i=>i.id);
+ for(const id of ids.slice(0,7))await studio.approveDish(id);
+ for(const id of ids.slice(7))await studio.approveGemini(id);
+ await studio.tick();
+ const progressing=studio.progress().items.find(x=>x.id===ids[0]);assert.equal(progressing.jobState,"submitted");assert.equal(progressing.retryAllowed,false);assert.equal(progressing.attempts,1);
+ await assert.rejects(studio.retryVideo(ids[0]));await studio.tick();assert.equal(counts().submissions,7);
+ for(let n=0;n<3;n++){await studio.retryVideo(ids[0]);await assert.rejects(studio.retryVideo(ids[0]));await studio.tick();await studio.tick();}
+ assert.equal(counts().submissions,10);assert.equal(studio.progress().items.find(x=>x.id===ids[0]).attempts,4);
+ await studio.attachVideo(ids[7],Buffer.from("first"));await studio.retryGemini(ids[7]);await studio.attachVideo(ids[7],Buffer.from("second"));await studio.retryGemini(ids[7]);
+ assert.equal(retired,2);assert.equal(counts().submissions,10);assert.equal(studio.list().batches[0].items[7].state,"gemini");
+ assert.equal(studio.list().batches[0].items[7].previousAttempts.length,2);
+});
+
+
+test("variable chat packages allow one to thirty meals and repeat selected countries without losing duplicate protection",async t=>{
+ const {studio}=fixture(t,{chatMode:true,savePhoto:async()=>true});
+ const full=chatPackage(),pack={version:1,items:full.items.slice(0,3).map(i=>({...i,country:"Italy",countryCode:"IT"}))};
+ const initial=await studio.importChatPackage(pack);assert.equal(initial.items.length,3);
+ await assert.rejects(studio.importChatPackage({...pack,items:pack.items.slice(0,1)}),/Different daily batch/);
+ assert.equal(studio.list().batches[0].items.length,3);
+ const reduced=await studio.importChatPackage({...pack,items:pack.items.slice(0,1),replaceUnapproved:true});
+ assert.equal(reduced.items[0].id,initial.items[0].id);assert.equal(studio.list().batches[0].items.length,1);
+ await assert.rejects(studio.importChatPackage({version:1,items:[]}),/Invalid ChatGPT package/);
+ await assert.rejects(studio.importChatPackage({version:1,items:Array.from({length:31},()=>full.items[0])}),/Invalid ChatGPT package/);
+ await assert.rejects(studio.importChatPackage({version:1,items:[pack.items[0],{...pack.items[0],photoFile:"other.jpg"}]}),/Duplicate ChatGPT package title/);
+});
+test("variable bridge rejects extra and missing photos; one selected meal imports atomically",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-variable-bridge-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const {studio}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer,{flag:"wx"})});
+ const payload={...chatPackage(),date:"2026-12-24"};payload.items=payload.items.slice(0,1);
+ const photos=new Map(payload.items.map(i=>[i.photoFile,Buffer.from("photo")]));
+ await assert.rejects(studio.importBridgePackage({payload,photos:new Map(),commit:"a".repeat(40)}),/Invalid bridge photo set/);
+ await assert.rejects(studio.importBridgePackage({payload,photos:new Map([...photos,["extra.jpg",Buffer.from("x")]]),commit:"a".repeat(40)}),/Invalid bridge photo set/);
+ const result=await studio.importBridgePackage({payload,photos,commit:"a".repeat(40)});assert.equal(result.items.length,1);
+ assert.equal((await studio.importBridgePackage({payload,photos,commit:"a".repeat(40)})).alreadyImported,true);
+});
+
+test("explicit append preserves previously approved meals and permits resuming photos or new packages",async t=>{
+ const {studio}=fixture(t,{chatMode:true,savePhoto:async()=>true});
+ const pack=chatPackage(),first=await studio.importChatPackage({version:1,items:[pack.items[0]]});
+ await studio.attachPhoto(first.items[0].id,Buffer.from("photo"));await studio.approveDish(first.items[0].id);
+ const next={version:1,appendToDay:true,items:pack.items.slice(1,4)};
+ const append=await studio.importChatPackage(next);await studio.attachPhoto(append.items[0].id,Buffer.from("photo"));
+ const retry=await studio.importChatPackage(next);assert.equal(retry.items[0].id,append.items[0].id);assert.equal(retry.items[0].photoReady,true);
+ assert.equal(studio.list().batches[0].items.length,4);assert.equal(studio.list().batches[0].items[0].state,"approved");
+ await assert.rejects(studio.importChatPackage({...next,items:[pack.items[0]]}),/Duplicate ChatGPT package title/);
+});
+test("explicit bridge append preserves prior commit identities and existing approved meals",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-append-bridge-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const {studio}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer,{flag:"wx"})});
+ const all=chatPackage().items;const first={version:1,date:"2026-12-24",items:all.slice(0,1)},second={...first,appendToDay:true,items:all.slice(1,4)};
+ const photos=p=>new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")]));
+ const a=await studio.importBridgePackage({payload:first,photos:photos(first),commit:"a".repeat(40)});await studio.approveDish(a.items[0].id);
+ const b=await studio.importBridgePackage({payload:second,photos:photos(second),commit:"b".repeat(40)});assert.equal(b.items.length,3);
+ assert.equal(studio.list().batches[0].items.length,4);assert.equal(studio.list().batches[0].items[0].state,"approved");
+ assert.equal((await studio.importBridgePackage({payload:first,photos:photos(first),commit:"a".repeat(40)})).alreadyImported,true);
+});
+
+test("twelve selected dishes can all use Seedance without fixed package or provider quota",async t=>{
+ const {studio,counts}=fixture(t,{chatMode:true,savePhoto:async()=>true});
+ const template=chatPackage().items[0];
+ const items=Array.from({length:12},(_,i)=>({...template,dish:"New dish "+i,photoFile:"new-"+i+".jpg",draft:{...template.draft,"Türkçe Ad":"Yeni yemek "+i}}));
+ const batch=await studio.importChatPackage({version:1,items});assert.equal(batch.items.length,12);
+ for(const i of batch.items){await studio.attachPhoto(i.id,Buffer.from("photo"));await studio.approveDish(i.id);}
+ await studio.tick();await studio.tick();assert.equal(counts().submissions,12);assert.equal(counts().published,0);
+});
+
+test("published and rejected meals disappear from Admin after 24 hours without deleting publication or pending meals",async t=>{
+ let now=new Date("2026-12-24T03:00:00Z");const {studio,counts}=fixture(t,{clock:()=>now});
+ const b=await studio.propose(),[approved,rejected,pending]=b.items;
+ await studio.approveDish(approved.id);await studio.tick();await studio.tick();await studio.approveVideo(approved.id);await studio.reject(rejected.id);
+ const read=()=>studio.adminList().batches.flatMap(x=>x.items);
+ assert.equal(read().find(i=>i.id===approved.id).archiveAt,"2026-12-25T03:00:00.000Z");
+ now=new Date("2026-12-25T02:59:59Z");assert(read().some(i=>i.id===approved.id));
+ now=new Date("2026-12-25T03:00:00Z");assert(!read().some(i=>i.id===approved.id||i.id===rejected.id));assert(read().some(i=>i.id===pending.id));assert(!studio.progress(true).items.some(i=>i.id===approved.id));assert(studio.list().batches[0].items.some(i=>i.id===approved.id&&i.state==="published"));assert.equal(counts().published,1);
+});
+test("legacy published missing MP4 can be archived from original URL without generation or republishing; failed download allows original upload",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-legacy-published-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json"),id="legacy",id2="legacy2";fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-24",items:[id,id2].map(id=>({id,state:"published",approvedAt:"2026-12-24T02:00:00Z",videoProvider:"seedance",videoUrl:"https://example.com/"+id,publication:{recipeId:id}}))}]}));
+ const saved=new Set();let download=0,uploads=0;
+ const {studio,counts}=fixture(t,{file,archiveDownload:async url=>{download++;if(url.endsWith(id2))throw Error("Expired");return Buffer.from("old");},videoMedia:{status:id=>({video:saved.has(id),cover:saved.has(id)}),store:async(id,bytes)=>{assert(Buffer.isBuffer(bytes));saved.add(id);uploads++;},videoPath:id=>id+".mp4",coverPath:id=>id+".jpg"}});
+ assert.equal(studio.adminList().batches[0].items[0].mediaAvailable,false);
+ assert.equal((await studio.archiveVideo(id)).localVideo,true);assert.equal(studio.localVideoFile(id,true),id+".jpg");await studio.archiveVideo(id);assert.equal(download,1);
+ await assert.rejects(studio.archiveVideo(id2),/Video archive required/);await studio.attachVideo(id2,Buffer.from("original"));
+ assert.equal(studio.list().batches[0].items[1].state,"published");assert.deepEqual(studio.list().batches[0].items[1].publication,{recipeId:id2});assert.equal(uploads,2);assert.deepEqual(counts(),{submissions:0,published:0});
 });
