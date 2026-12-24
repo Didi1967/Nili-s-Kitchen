@@ -3309,7 +3309,7 @@ const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)
 function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn);return b}
 async function req(suffix="",options={}){
  const r=await adminFetch(base+suffix,options);
- if(!r.ok)throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");
+ if(!r.ok){let code="";try{code=(await r.json()).code||""}catch{}throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+(code?" / "+code:"")+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");}
  return r;
 }
 async function act(id,action){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST"});await load()}
@@ -3322,6 +3322,16 @@ async function load(){
   const box=node("section");box.style.margin="18px 0";
   const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt).length);
   box.append(node("h3",batch.date+" — "+remaining+" Seedance onay hakkı"));
+  const proposed=batch.items.filter(i=>i.state==="proposed");
+  if(proposed.length){
+   const missing=proposed.filter(i=>!i.preview||!i.photoReady);
+   box.append(node("p","Önizleme: "+(proposed.length-missing.length)+" / "+proposed.length+" hazır"));
+   if(missing.length)box.append(button("Eksik önizlemeleri hazırla",async()=>{
+    if(confirm("Eksik yemek bilgileri ve fotoğrafları için ücretli API üretimi başlatılsın mı? Video üretilmez.")){
+     await req("/preview/"+encodeURIComponent(batch.date),{method:"POST"});await load();
+    }
+   },missing.every(i=>["queued","preparing"].includes(i.previewState))));
+  }
   box.append(button("43 sütunlu tarif Excel'i",async()=>{
    const r=await req("/export/"+encodeURIComponent(batch.date));const u=URL.createObjectURL(await r.blob());
    const a=node("a");a.href=u;a.download="Nili-Yeni-Tarif-"+batch.date+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
@@ -3330,8 +3340,22 @@ async function load(){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
    card.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]||i.state));
    if(i.problem)card.append(node("p",i.problem));
+   if(i.preview){
+    card.append(node("p",i.preview.description));
+    for(const [label,value] of [["Ana malzemeler",i.preview.ingredients],["Yöresel özellik",i.preview.regionalNote]]){const p=node("p");p.append(node("strong",label+": "),node("span",value));card.append(p);}
+   }
    if(i.state==="proposed"){
-    card.append(button("Yemeği onayla",async()=>{if(confirm("Ücretli tarif, fotoğraf ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0),button("Reddet",()=>act(i.id,"reject")));
+    let photoVisible=false;
+    if(i.photoReady){
+     try{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);
+      const img=node("img");img.src=url;img.alt=i.dish;img.loading="lazy";img.style.cssText="width:100%;max-width:280px;aspect-ratio:1;object-fit:cover;display:block;border-radius:8px;margin:8px 0";card.append(img);photoVisible=true;
+     }catch{card.append(node("p","Fotoğraf açılamadı. Yenileyin."));}
+    }else card.append(node("p",i.previewState==="attention"?"Önizleme tamamlanamadı; tekrar hazırlayabilirsiniz.":i.previewState==="preparing"?"Fotoğraf hazırlanıyor…":i.previewState==="queued"?"Fotoğraf sırada":"Fotoğraf henüz yok"));
+    if(!i.photoReady&&i.previewState==="attention"){
+     const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
+     card.append(input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
+    }
+    card.append(button("Yemeği onayla",async()=>{if(confirm("Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible),button("Reddet",()=>act(i.id,"reject")));
     if(!remaining)card.append(node("p","Seedance limiti doldu. Gemini bekleniyor."));
    }
    if(i.state==="review"){
