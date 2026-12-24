@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {createProductionStudio} from "./production-studio.mjs";
+function fixture(t,overrides={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-production-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const jobs=[];let submissions=0,published=0;
+ const studio=createProductionStudio({file:path.join(dir,"state.json"),clock:()=>new Date("2026-12-24T03:00:00Z"),
+ selectDishes:async()=>Array.from({length:9},(_,i)=>({dish:"Dish "+i,country:"Country "+i})),
+ checkDuplicate:async()=>false,recipeClient:{generate:async()=>({title:"Test"})},makePrompt:async()=>"Test prompt",
+ queue:{list:()=>jobs,enqueue:()=>{const j={id:String(jobs.length),state:"queued"};jobs.push(j);return j;},submit:async id=>{submissions++;const j=jobs.find(x=>x.id===id);j.state="submitted";return j;},refresh:async id=>{const j=jobs.find(x=>x.id===id);j.state="succeeded";j.videoUrl="https://example.com/video";return j;}},
+ publish:async()=>{published++;},...overrides});
+ return {studio,counts:()=>({submissions,published})};
+}
+test("two approvals and seven video cap",async t=>{
+ const {studio,counts}=fixture(t);const b=await studio.propose();assert.equal(b.items.length,9);assert.deepEqual(await studio.propose(),b);
+ await studio.tick();assert.equal(counts().submissions,0);
+ for(const i of b.items.slice(0,7))await studio.approveDish(i.id);
+ await assert.rejects(studio.approveDish(b.items[7].id));
+ await assert.rejects(studio.approveVideo(b.items[0].id));
+ await studio.tick();await studio.tick();assert.equal(counts().submissions,7);assert.equal(counts().published,0);
+ await studio.approveVideo(b.items[0].id);assert.equal(counts().published,1);
+ await assert.rejects(studio.approveVideo(b.items[0].id));
+});
+test("catalog uncertainty blocks proposals",async t=>{const {studio}=fixture(t,{checkDuplicate:async()=>undefined});await assert.rejects(studio.propose());});
+test("duplicate at publication blocks write",async t=>{let duplicate=false;const {studio,counts}=fixture(t,{checkDuplicate:async()=>duplicate});const b=await studio.propose();await studio.approveDish(b.items[0].id);await studio.tick();await studio.tick();duplicate=true;await assert.rejects(studio.approveVideo(b.items[0].id));assert.equal(counts().published,0);});
