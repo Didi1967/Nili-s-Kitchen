@@ -63,3 +63,7 @@
 
 - Contabo preflight found ffmpeg missing (user installed), then the expected /var/www/niliskitchen alias to /opt/projects/niliskitchen. Installer now pins the verified physical directory, validates alias resolution on every live-base check, and keeps all other symlink checks intact. No deployment yet.
 - Contabo preflight: 36/37 passed; older ffprobe rejected the stream_side_data selector. Replaced with full stream/format metadata, still checking rotation in both legacy tags and side data; added malformed dimension/rotation rejection tests. Updated installer blob checksum; 38/38 local tests pass. Contabo preflight must pass before any deployment. No live writes or video calls.
+
+## 24 December — Contabo backend installed
+- User executed guarded apply for c12d7111383b036c687433ad042b5968406aa825 after clean preflight. User-reported logs confirm 38/38 tests, idle paid queue, backup created, PM2 online, HEALTH_200 and ADMIN_AUTH_401. No paid task requested. Live backend installed; Bluehost Admin v5 upload, corrected prompt import and real provider acceptance still pending.
+- Admin v5 HTML and nine private prompt JSON files are in Library. Keep previous Admin HTML as backup and do not approve/retry videos until correction is verified. Source PR #8 remains open; no merge performed.
