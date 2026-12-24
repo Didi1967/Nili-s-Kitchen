@@ -26,3 +26,16 @@ test("two approvals and seven video cap",async t=>{
 });
 test("catalog uncertainty blocks proposals",async t=>{const {studio}=fixture(t,{checkDuplicate:async()=>undefined});await assert.rejects(studio.propose());});
 test("duplicate at publication blocks write",async t=>{let duplicate=false;const {studio,counts}=fixture(t,{checkDuplicate:async()=>duplicate});const b=await studio.propose();await studio.approveDish(b.items[0].id);await studio.tick();await studio.tick();duplicate=true;await assert.rejects(studio.approveVideo(b.items[0].id));assert.equal(counts().published,0);});
+
+test("a missing photo prevents publication, upload unlocks review",async t=>{
+ const {studio,counts}=fixture(t,{photoPath:()=>"/test.jpg",generatePhoto:async()=>{throw Error("failed");},savePhoto:async()=>true});
+ const b=await studio.propose();const id=b.items[0].id;await studio.approveDish(id);await studio.tick();await studio.tick();
+ await assert.rejects(studio.approveVideo(id),/photo required/);assert.equal(counts().published,0);
+ await studio.attachPhoto(id,Buffer.from("test"));await studio.approveVideo(id);assert.equal(counts().published,1);
+});
+test("notification only once per proposal and review",async t=>{
+ const {studio}=fixture(t);const messages=[];const notify=async m=>{messages.push(m.type);return true;};
+ const b=await studio.propose();await studio.notifyPending(notify);await studio.notifyPending(notify);
+ await studio.approveDish(b.items[0].id);await studio.tick();await studio.tick();await studio.notifyPending(notify);await studio.notifyPending(notify);
+ assert.deepEqual(messages,["proposal","review"]);
+});
