@@ -102,3 +102,46 @@ test("legacy failed preview queue pauses after restart until explicit retry",asy
  await studio.tick();assert.equal(attempts,0);assert.equal(studio.list().previewBlock.code,"PREVIOUS_PREVIEW_FAILURE");
  assert.ok(studio.list().batches[0].items.every(i=>i.previewState==="attention"));
 });
+
+import {CHAT_FIELDS} from "./production-chat-package.mjs";
+function chatPackage(){
+ return {version:1,items:["TR","IT","FR","JP","MX","GB","PE","KR","AU"].map((countryCode,i)=>({
+  dish:"Chat Dish "+i,country:"Country "+i,countryCode,photoFile:"dish-"+i+".jpg",
+  preview:{description:"Description",ingredients:"Ingredients",regionalNote:"Regional note"},
+  draft:{...Object.fromEntries(CHAT_FIELDS.map(k=>[k,"Content"])), "Türkçe Ad":"Türkçe "+i,"Zorluk":"Orta",socialTitle:"Title",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]},
+  videoPrompt:"x".repeat(4600)
+ }))};
+}
+test("chat mode imports nine complete records without OpenAI; only approved Seedance calls",async t=>{
+ const forbidden=()=>{throw Error("Unexpected paid OpenAI call");};
+ const {studio,counts}=fixture(t,{chatMode:true,previewEnabled:true,selectDishes:forbidden,describeDishes:forbidden,generatePhoto:forbidden,recipeClient:{generate:forbidden},makePrompt:forbidden,savePhoto:async()=>true});
+ await assert.rejects(studio.propose(),/ChatGPT package required/);
+ const pack=chatPackage(),result=await studio.importChatPackage(pack);
+ assert.equal(result.items.length,9);
+ await assert.rejects(studio.queuePreviews(result.date),/ChatGPT package required/);
+ await studio.tick();assert.equal(counts().submissions,0);
+ await assert.rejects(studio.approveDish(result.items[0].id),/Preview required/);
+ await studio.attachPhoto(result.items[0].id,Buffer.from("photo"));
+ const retry=await studio.importChatPackage(pack);
+ assert.equal(retry.items[0].id,result.items[0].id);assert.equal(retry.items[0].photoReady,true);
+ for(const i of retry.items.slice(1))await studio.attachPhoto(i.id,Buffer.from("photo"));
+ for(const i of retry.items.slice(0,7))await studio.approveDish(i.id);
+ await assert.rejects(studio.approveDish(retry.items[7].id),/Seven video limit/);
+ await assert.rejects(studio.importChatPackage(pack),/Batch already approved/);
+ await studio.tick();await studio.tick();assert.equal(counts().submissions,7);assert.equal(counts().published,0);
+ await studio.approveVideo(retry.items[0].id);assert.equal(counts().published,1);
+});
+test("invalid, duplicate and conflicting chat packages never write partial batches",async t=>{
+ let duplicate=false;
+ const {studio}=fixture(t,{chatMode:true,checkDuplicate:async()=>duplicate});
+ const bad=chatPackage();bad.items[8].videoPrompt="short";
+ await assert.rejects(studio.importChatPackage(bad),/Invalid ChatGPT package prompt/);
+ duplicate=true;await assert.rejects(studio.importChatPackage(chatPackage()),/Duplicate or unverified catalog/);
+ assert.equal(studio.list().batches.length,0);
+ duplicate=false;const good=chatPackage();const a=await studio.importChatPackage(good);
+ good.items[0].dish="New dish";
+ await assert.rejects(studio.importChatPackage(good),/Different daily batch/);
+ assert.equal(studio.list().batches[0].items[0].id,a.items[0].id);
+ good.replaceUnapproved=true;const b=await studio.importChatPackage(good);
+ assert.notEqual(b.items[0].id,a.items[0].id);
+});
