@@ -947,8 +947,8 @@ body {
     </nav>
 <section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2 id="productionHeading">Üretim Stüdyosu</h2>
 <p id="productionHelp">Her gün Almatı saatiyle 08:00'de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler. Video ve fotoğrafı kontrol ederek ikinci onayı verin.</p>
-<p id="productionStatus" role="status"></p><button type="button" id="productionReload">Yenile</button>
-<button type="button" id="productionPropose" hidden>Bugünün 9 yemeğini getir</button><button type="button" id="productionChatRequest" hidden>ChatGPT’ye 9 yemek hazırlat</button><button type="button" id="productionPackage" hidden>9 yemek paketini yükle</button><input id="productionPackageFiles" type="file" multiple accept=".json,.jpg,.jpeg,.png,.webp" hidden><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card" id="legacyRecipeCard"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
+<p id="productionStatus" role="status"></p>
+<button type="button" id="productionPropose" hidden>Yemek üret</button><button type="button" id="productionChatRequest" hidden>Yemek üret</button><button type="button" id="productionPackage" hidden>ChatGPT’de hazırlanan yemek paketlerini yükle</button><div id="productionSelection" hidden></div><input id="productionPackageFiles" type="file" multiple accept=".json,.jpg,.jpeg,.png,.webp" hidden><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card" id="legacyRecipeCard"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
     <section id="panelReview" class="admin-tab-panel active">
       <section class="admin-import-panel">
         <h2 data-i18n="importTitle">Excel ile toplu tarif yükle</h2>
@@ -3291,6 +3291,7 @@ async function load(){
  if(j.state==="succeeded"&&j.videoUrl){try{const u=new URL(j.videoUrl);if(u.protocol==="https:"){const a=document.createElement("a");a.href=u.href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Videoyu aç";row.append(a)}}catch{}}
  root.append(row);
  }
+
 }
 el("tabAi").addEventListener("click",()=>run(load));
 el("aiReload").onclick=()=>run(load);
@@ -3307,7 +3308,9 @@ let busy=false,photoUrls=[],latestData=null,progressBusy=false;
 const jobLabels={queued:"Sırada",submitting:"Seedance’e gönderiliyor",submitted:"Seedance kabul etti, sıra bekliyor",running:"Seedance üretiyor",succeeded:"Video tamamlandı",failed:"Üretim başarısız",uncertain:"Gönderim belirsiz — yeniden deneme yapmayın",cancelled:"İptal edildi"};
 const activeJobs=new Set(["queued","submitting","submitted","running","uncertain"]);
 function progressText(x){if(x.provider==="gemini")return x.state==="gemini"?"Gemini Plus web üretimi bekleniyor":x.state==="review"?"Gemini MP4 hazır":"";if(!x.startedAt&&!x.jobState)return "";const end=activeJobs.has(x.jobState)||["approved","preparing","video"].includes(x.state)?Date.now():Date.parse(x.lastUpdateAt||x.startedAt);const sec=Math.max(0,Math.floor((end-Date.parse(x.startedAt))/1000));const elapsed=Number.isFinite(sec)?" · "+Math.floor(sec/60)+" dk "+sec%60+" sn":"";const last=x.lastUpdateAt?" · Son kontrol: "+new Date(x.lastUpdateAt).toLocaleTimeString("tr-TR"):"";return (jobLabels[x.jobState]||labels[x.state]||x.state)+elapsed+last+(x.attempts?" · Deneme "+x.attempts:"");}
-async function refreshProgress(){if(progressBusy||busy||!latestData)return;progressBusy=true;try{const data=await (await req("/progress")).json();for(const x of data.items){const row=root.querySelector('[data-job-progress="'+x.id+'"]');if(!row)continue;const text=progressText(x);const old=latestData.batches.flatMap(b=>b.items).find(i=>i.id===x.id);row.textContent=text+(old&&old.state!==x.state?" · Durum değişti, Yenile düğmesine basın.":"");const retry=root.querySelector('[data-job-retry="'+x.id+'"]');if(retry)retry.disabled=!x.retryAllowed;}}catch{for(const row of root.querySelectorAll("[data-job-progress]"))if(row.textContent)row.textContent=row.textContent.replace(/ · Durum sorgulanamadı$/,"")+" · Durum sorgulanamadı";}finally{progressBusy=false;}}
+function interactionInProgress(){return !el("productionSelection").hidden||Boolean(root.querySelector("details[open]"))||[...root.querySelectorAll("input[type=file]")].some(i=>i.files?.length)||[...root.querySelectorAll("video")].some(v=>!v.paused&&!v.ended)||root.contains(document.activeElement);}
+async function refreshProgress(){if(progressBusy||busy||!latestData)return;progressBusy=true;let changed=false;try{const data=await (await req("/progress")).json();for(const x of data.items){const old=latestData.batches.flatMap(b=>b.items).find(i=>i.id===x.id);if(!old||old.state!==x.state)changed=true;const row=root.querySelector('[data-job-progress="'+x.id+'"]');if(!row)continue;row.textContent=progressText(x);const retry=root.querySelector('[data-job-retry="'+x.id+'"]');if(retry)retry.disabled=!x.retryAllowed;}}catch{for(const row of root.querySelectorAll("[data-job-progress]"))if(row.textContent)row.textContent=row.textContent.replace(/ · Durum sorgulanamadı$/,"")+" · Durum sorgulanamadı";}finally{progressBusy=false;}if(changed&&!interactionInProgress())await run(load);}
+
 const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Seedance üretiyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
@@ -3322,20 +3325,23 @@ async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.
 async function load(){
  const data=await (await req()).json();latestData=data;const progress=await (await req("/progress")).json();const progressById=new Map(progress.items.map(x=>[x.id,x]));
  const chat=Boolean(data.chatMode),bridge=data.bridge;
- el("productionHeading").textContent=bridge?.enabled?"ChatGPT Üretim Aktarımı":chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
- el("productionHelp").textContent=bridge?.enabled?"Bu sohbeti açın ve kopyalanan isteği gönderin. Sohbette OK onayından sonra 9 yemek ve fotoğrafı otomatik alınır. İlk onay Seedance veya Gemini Plus seçimi; ikinci onay fotoğraf, tarif ve arşivlenmiş videoyu yayınlar.":chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
+ el("productionHeading").textContent="Yemek üretimi";
+ el("productionHelp").textContent=chat?"Yemekleri seçip hazırlatın, ardından video ve tarifleri onaylayın. Liste otomatik güncellenir.":"Günlük otomatik önerileri ve video üretimini yönetin.";
  el("productionPropose").hidden=chat;
  el("productionChatRequest").hidden=!chat;
  el("productionChatRequest").disabled=Boolean(bridge?.enabled&&(!bridge.configured||!bridge.conversationUrl));
  el("productionPackage").hidden=!chat;
  const legacy=el("legacyRecipeCard")||el("aiRecipeForm")?.closest(".admin-table-card");if(legacy)legacy.hidden=chat;
  for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
- status.textContent=bridge?.enabled?(!bridge.configured?"Özel aktarım deposu henüz yapılandırılmadı.":!bridge.conversationUrl?"ChatGPT sohbet bağlantısı henüz ayarlanmadı.":bridge.state==="ready"?"9 yemek ve fotoğraf otomatik alındı — onay bekliyor.":bridge.state==="receiving"?"Fotoğraflar alınıyor: "+bridge.received+" / 9":bridge.state==="attention"?"Aktarım durdu: "+bridge.code:"Sohbet onayı ve paket bekleniyor; OpenAI API kullanılmaz."):data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
+ status.textContent=bridge?.enabled?(!bridge.configured?"Özel aktarım deposu henüz yapılandırılmadı.":!bridge.conversationUrl?"ChatGPT sohbet bağlantısı henüz ayarlanmadı.":bridge.state==="ready"?"Yemek paketi alındı.":bridge.state==="receiving"?"Fotoğraflar alınıyor: "+bridge.received+" / "+bridge.total:bridge.state==="attention"?"Aktarım durdu: "+bridge.code:"Sohbet onayı ve paket bekleniyor; OpenAI API kullanılmaz."):data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
  if(bridge?.enabled&&bridge.state==="attention")root.append(button("Aktarımı tekrar kontrol et",async()=>{await req("/bridge/retry",{method:"POST"});await load()}));
+ const finished=[];let activeCount=0;
  for(const batch of [...data.batches].reverse()){
+  const active=batch.items.filter(i=>!["published","rejected","video_approved"].includes(i.state));
+  finished.push(...batch.items.filter(i=>["published","rejected","video_approved"].includes(i.state)).map(i=>({...i,date:batch.date})));
+  activeCount+=active.length;if(!active.length)continue;
   const box=node("section");box.style.margin="18px 0";
-  const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt&&(!i.videoProvider||i.videoProvider==="seedance")&&!i.videoCancelled).length);const geminiRemaining=Math.max(0,2-batch.items.filter(i=>i.approvedAt&&i.videoProvider==="gemini").length);
-  box.append(node("h3",batch.date+" — "+remaining+" Seedance / "+geminiRemaining+" Gemini Plus atanacak yemek (deneme sınırı yok)"));
+  box.append(node("h3",batch.date+" — "+active.length+" aktif yemek"));
   const proposed=batch.items.filter(i=>i.state==="proposed");
   if(proposed.length){
    const missing=proposed.filter(i=>!i.preview||!i.photoReady);
@@ -3346,22 +3352,7 @@ async function load(){
     }
    },missing.every(i=>["queued","preparing"].includes(i.previewState))));
   }
-  if(chat&&batch.items.some(i=>i.chatPackage)){
-   const correction=node("input");correction.type="file";correction.accept=".json,application/json";
-   box.append(correction,button("9 Master Prompt düzeltmesini aktar",async()=>{
-    if(!correction.files[0])throw Error("Prompt JSON dosyası seçin.");
-    if(correction.files[0].size>100000)throw Error("Prompt JSON çok büyük.");
-    const body=JSON.parse(await correction.files[0].text());if(body.date!==batch.date)throw Error("Paket tarihi uyuşmuyor.");
-    if(!confirm("Sadece video promptları güncellensin mi? Tarif, fotoğraf ve video üretim durumu değişmez."))return;
-    const result=await (await req("/correct-prompts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)})).json();
-    await load();status.textContent=result.updated+" prompt güncellendi. Atlanan: "+(result.skipped.join(", ")||"yok")+". Üretim başlatılmadı.";
-   }));
-  }
-  box.append(button("43 sütunlu tarif Excel'i",async()=>{
-   const r=await req("/export/"+encodeURIComponent(batch.date));const u=URL.createObjectURL(await r.blob());
-   const a=node("a");a.href=u;a.download="Nili-Yeni-Tarif-"+batch.date+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
-  },!batch.items.some(i=>i.draft)));
-  for(const i of batch.items){
+  for(const i of active){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
    card.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]||i.state));const progressRow=node("p",progressById.has(i.id)?progressText(progressById.get(i.id)):"");progressRow.dataset.jobProgress=i.id;progressRow.style.cssText="color:#31554a;font-weight:600";card.append(progressRow);
    if(i.problem)card.append(node("p",i.problem));if(i.recipeCancelled)card.append(node("p","Tarif iptal — video yalnız Instagram için."));if(i.videoCancelled)card.append(node("p","Video iptal."));
@@ -3390,14 +3381,17 @@ async function load(){
      card.append(input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
     }
     const provider=node("select");provider.setAttribute("aria-label","Video sağlayıcısı");
-    const seed=node("option","Seedance");seed.value="seedance";seed.disabled=remaining===0;provider.append(seed);
-    if(chat){const gem=node("option","Gemini Plus");gem.value="gemini";gem.disabled=geminiRemaining===0;provider.append(gem);}
-    if(remaining===0&&chat&&geminiRemaining>0)provider.value="gemini";
+    const placeholder=node("option","Sağlayıcı seç");placeholder.value="";placeholder.disabled=true;provider.append(placeholder);
+    const seed=node("option","Seedance");seed.value="seedance";provider.append(seed);
+    if(chat){const gem=node("option","Gemini");gem.value="gemini";provider.append(gem);}
+    provider.value="";
     const ready=Boolean(i.preview&&photoVisible&&(!chat||i.chatPackage));
-    main.append(provider,button("Üretimi başlat",async()=>{
-     if(provider.value==="gemini"){if(geminiRemaining>0&&confirm("Gemini Plus web üretimi hazırlansın mı? Ayrı API çağrısı yapılmaz."))await act(i.id,"approve-gemini");}
-     else if(remaining>0&&confirm("Ücretli Seedance üretimi başlatılsın mı?"))await act(i.id,"approve-dish");
-    },!ready||remaining===0&&(!chat||geminiRemaining===0)));
+    const start=button("Üretimi başlat",async()=>{
+     if(provider.value==="gemini"){if(confirm("Gemini web üretimi hazırlansın mı? Ayrı API çağrısı yapılmaz."))await act(i.id,"approve-gemini");}
+     else if(provider.value==="seedance"&&confirm("Ücretli Seedance üretimi başlatılsın mı?"))await act(i.id,"approve-dish");
+    },true);
+    provider.onchange=()=>{start.disabled=!ready||!provider.value;start.style.background=start.disabled?"#dedfd9":"#31554a";start.style.color=start.disabled?"#50554e":"white";};
+    main.append(provider,start);
 
    }
    if(["proposed","review","attention","gemini"].includes(i.state)&&i.chatPackage&&!i.videoCancelled){
@@ -3440,17 +3434,46 @@ async function load(){
    box.append(card);
   }root.append(box);
  }
+ if(!activeCount)root.append(node("p","İşlem bekleyen yemek yok."));
+ if(finished.length){
+  const archive=node("details");archive.append(node("summary","Tamamlanan ve reddedilen yemekler ("+finished.length+")"));
+  for(const i of finished){const row=node("div");row.style.cssText="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 0;border-bottom:1px solid #ddd";row.append(node("span",i.date+" · "+i.country+" — "+i.dish+" · "+labels[i.state]));
+   if(i.localVideo&&!i.videoCancelled&&i.state!=="rejected"){for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı","jpg"]])row.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
+   archive.append(row);
+  }root.append(archive);
+ }
 }
-el("tabAi").addEventListener("click",()=>run(load));el("productionReload").onclick=()=>run(load);
+el("tabAi").addEventListener("click",()=>run(load));
 el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
-el("productionChatRequest").onclick=()=>{
- const date=almatyDate();
- const current=latestData?.batches.find(b=>b.date===date);
+const selection=el("productionSelection");
+const countryCodes="AD AE AF AG AL AM AO AR AT AU AZ BA BB BD BE BF BG BH BI BJ BN BO BR BS BT BW BY BZ CA CD CF CG CH CI CL CM CN CO CR CU CV CY CZ DE DJ DK DM DO DZ EC EE EG ER ES ET FI FJ FM FR GA GB GD GE GH GM GN GQ GR GT GW GY HN HR HT HU ID IE IL IN IQ IR IS IT JM JO JP KE KG KH KI KM KN KP KR KW KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MG MH MK ML MM MN MR MT MU MV MW MX MY MZ NA NE NG NI NL NO NP NR NZ OM PA PE PG PH PK PL PS PT PW PY QA RO RS RU RW SA SB SC SD SE SG SI SK SL SM SN SO SR SS ST SV SY SZ TD TG TH TJ TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VN VU WS YE ZA ZM ZW".split(" ");
+const countryNames=new Intl.DisplayNames(["tr"],{type:"region"});
+const choices=countryCodes.map(code=>({code,name:countryNames.of(code)})).sort((a,b)=>a.name.localeCompare(b.name,"tr"));
+const foodTypes=["Ana yemek","Çorba","Salata","Meze","Kahvaltı","Hamur işi","Tatlı","Atıştırmalık","İçecek","Deniz ürünleri","Et yemeği","Sebze yemeği","Vejetaryen","Vegan"];
+function buildSelection(){
+ if(selection.childElementCount)return;
+ selection.style.cssText="border:1px solid #ccc;border-radius:10px;padding:12px;margin:12px 0";
+ const count=node("select");count.id="productionMealCount";count.setAttribute("aria-label","Yemek sayısı");for(let i=1;i<=30;i++){const o=node("option",String(i));o.value=String(i);count.append(o);}count.value="1";const countLabel=node("label","Yemek sayısı ");countLabel.append(count);selection.append(countLabel);
+ const search=node("input");search.type="search";search.placeholder="Ülke ara";search.setAttribute("aria-label","Ülke ara");
+ const countryBox=node("div");countryBox.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;max-height:220px;overflow:auto";
+ function check(parent,name,value,group){const label=node("label");label.style.cssText="display:flex;align-items:center;gap:6px";const c=node("input");c.type="checkbox";c.name=group;c.value=value;label.append(c,node("span",name));parent.append(label);return label;}
+ const rows=choices.map(x=>({name:x.name,row:check(countryBox,x.name,x.code,"productionCountry")}));
+ search.oninput=()=>{const term=search.value.toLocaleLowerCase("tr");for(const x of rows)x.row.style.display=x.name.toLocaleLowerCase("tr").includes(term)?"flex":"none";};
+ selection.append(node("h4","Ülkeler (seçilmezse fark etmez)"),search,countryBox,node("h4","Yemek türleri (seçilmezse fark etmez)"));
+ const types=node("div");types.style.cssText="display:flex;flex-wrap:wrap;gap:10px";for(const t of foodTypes)check(types,t,t,"productionType");selection.append(types);
+ const submit=node("button","ChatGPT’de hazırla");submit.type="button";submit.onclick=()=>{const n=Number(count.value),countries=[...selection.querySelectorAll('input[name="productionCountry"]:checked')].map(x=>x.value),types=[...selection.querySelectorAll('input[name="productionType"]:checked')].map(x=>x.value);if(countries.length>n){status.textContent="Seçilen ülke sayısı yemek sayısını aşamaz.";return;}startChatRequest(n,countries,types);};
+ const close=node("button","Kapat");close.type="button";close.onclick=()=>{selection.hidden=true;};selection.append(submit,close);
+}
+el("productionChatRequest").onclick=()=>{buildSelection();selection.hidden=!selection.hidden;};
+function startChatRequest(count,countries,types){
+ const date=almatyDate(),current=latestData?.batches.find(b=>b.date===date),bridge=latestData?.bridge;
+ const append=Boolean(current?.items.length);
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
- const bridge=latestData?.bridge;
- const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan 9 farklı ülkeden yemek, fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve dokuz ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut öneriler (mükerrer kontrolünden sonra kullan veya değiştir): "+list:"");
- const task=bridge?.enabled?baseTask+" Ben OK demeden hiçbir aktarım yapma. OK sonrası yalnızca özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki 9 eşleşen fotoğrafı aktar. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü. Seedance veya yayın başlatma.":baseTask;
- window.open(bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/","_blank","noopener");
+ const countryText=countries.length?"Seçilen ülkeler: "+countries.map(code=>countryNames.of(code)+" ("+code+")").join(", ")+". Her seçilen ülkeden en az bir yemek, kalanlar seçilen ülkelerden olabilir.":"Ülke serbest; mümkün olduğunca farklı ülkeler";
+ const typeText=types.length?"Seçilen türler: "+types.join(", ")+". Her türü en az bir kez kapsa.":"Yemek türü serbest";
+ const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+countryText+"; "+typeText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
+ const task=bridge?.enabled?baseTask+" Ben OK demeden hiçbir aktarım yapma. OK sonrası yalnızca özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki "+count+" eşleşen fotoğrafı aktar. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü. "+(append?"appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. ":"")+"Seedance veya yayın başlatma.":baseTask;
+ selection.hidden=true;window.open(bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/","_blank","noopener");
  if(navigator.clipboard)navigator.clipboard.writeText(task).then(()=>{status.textContent="Sohbet açıldı. Kopyalanan isteği yapıştırıp gönderin."}).catch(()=>window.prompt("Bu isteği kopyalayın:",task));
  else window.prompt("Bu isteği kopyalayın:",task);
 };
@@ -3459,16 +3482,16 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
  const input=el("productionPackageFiles"),files=[...input.files];input.value="";
  if(!files.length)return;
  const json=files.filter(f=>/\.json$/i.test(f.name)),photos=files.filter(f=>/\.(jpg|jpeg|png|webp)$/i.test(f.name));
- if(json.length!==1||photos.length!==9||files.length!==10)throw Error("Bir JSON ve 9 fotoğrafı birlikte seçin.");
+ if(json.length!==1||photos.length<1||photos.length>30||files.length!==photos.length+1)throw Error("Bir JSON ve 1–30 eşleşen fotoğrafı birlikte seçin.");
  if(json[0].size>950000||photos.some(f=>f.size>20*1024*1024))throw Error("Paket veya fotoğraf dosyası çok büyük.");
  const payload=JSON.parse(await json[0].text()),byName=new Map(photos.map(f=>[f.name,f]));
- if(payload.version!==1||payload.items?.length!==9||byName.size!==9||new Set(payload.items.map(i=>i.photoFile)).size!==9||!payload.items.every(i=>byName.has(i.photoFile)))throw Error("JSON ile fotoğraf dosya adları eşleşmiyor.");
+ if(payload.version!==1||!Array.isArray(payload.items)||payload.items.length!==photos.length||byName.size!==photos.length||new Set(payload.items.map(i=>i.photoFile)).size!==photos.length||!payload.items.every(i=>byName.has(i.photoFile)))throw Error("JSON ile fotoğraf dosya adları eşleşmiyor.");
  const date=almatyDate();
  const existing=latestData?.batches.find(b=>b.date===date);
- if(existing&&!payload.items.every(i=>existing.items.some(o=>o.dish===i.dish&&o.country===i.country))){
-  if(!confirm("Bugünkü onaylanmamış liste yeni paket ile değiştirilsin mi?"))return;
-  payload.replaceUnapproved=true;
- }else payload.replaceUnapproved=false;
+ if(existing){
+  if(!confirm("Yeni paketi mevcut yemekleri değiştirmeden ekle? Aynı yarım kalan paketi tekrar seçtiysen eksik fotoğraflar tamamlanır."))return;
+  payload.appendToDay=true;payload.replaceUnapproved=false;
+ }else{payload.appendToDay=false;payload.replaceUnapproved=false;}
  status.textContent="Tarifler ve mükerrer kayıtlar kontrol ediliyor…";
  const result=await (await req("/chat-package",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
  let count=0;
@@ -3476,21 +3499,15 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
   if(!i.photoReady){
    const form=new FormData();form.append("photo",byName.get(i.photoFile));
    try{await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:form});}
-   catch(e){throw Error("Fotoğraf "+(count+1)+"/9 yüklenemedi. Aynı paketi tekrar seçin. "+e.message);}
+   catch(e){throw Error("Fotoğraf "+(count+1)+"/"+result.items.length+" yüklenemedi. Aynı paketi tekrar seçin. "+e.message);}
   }
-  status.textContent="Fotoğraf "+(++count)+"/9 hazır";
+  status.textContent="Fotoğraf "+(++count)+"/"+result.items.length+" hazır";
  }
- await load();status.textContent="9 yemek ve fotoğraf hazır. Onayınızı bekliyor.";
+ await load();status.textContent=result.items.length+" yemek ve fotoğraf hazır. Onayınızı bekliyor.";
 });
 setInterval(()=>{if(el("panelAi").classList.contains("active"))refreshProgress();},12000);
-setInterval(()=>{
- if(!el("panelAi").classList.contains("active"))return;
- if(latestData?.bridge?.enabled&&latestData.bridge.state!=="ready"){
-  if([...root.querySelectorAll("input[type=file]")].some(i=>i.files?.length)||[...root.querySelectorAll("video")].some(v=>!v.paused&&!v.ended))return;
-  run(load);return;
- }
+setInterval(()=>{if(el("panelAi").classList.contains("active")&&!interactionInProgress())run(load);},60000);
 
-},60000);
 })();
 </script>
 </body>

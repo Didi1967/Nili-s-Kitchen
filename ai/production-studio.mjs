@@ -141,9 +141,18 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  importChatPackage:input=>locked(async()=>{
  if(!chatMode)throw Error("ChatGPT package mode disabled");
  const items=validateChatPackage(input),date=day();
- const existing=data.batches.find(b=>b.date===date);
- if(existing?.items.some(i=>i.approvedAt||!["proposed","rejected"].includes(i.state)))throw Error("Batch already approved");
- const history=[...data.batches.filter(b=>b!==existing),...(data.supersededBatches||[])];
+ const existing=data.batches.find(b=>b.date===date),append=input.appendToDay===true;
+ if(append&&input.replaceUnapproved===true)throw Error("Different daily batch");
+ if(!append&&existing?.items.some(i=>i.approvedAt||!["proposed","rejected"].includes(i.state)))throw Error("Batch already approved");
+ // Retrying a partially uploaded appended package must not replace previously approved items.
+ if(append&&existing){
+  const matched=items.map(item=>existing.items.find(i=>key(i.dish)===key(item.dish)&&key(i.country)===key(item.country)));
+  if(matched.some(Boolean)){
+   if(!matched.every((i,n)=>i&&i.state==="proposed"&&!i.approvedAt&&i.chatPackage&&i.photoFile===items[n].photoFile&&JSON.stringify(i.draft)===JSON.stringify(items[n].draft)&&i.videoPrompt===items[n].videoPrompt))throw Error("Duplicate ChatGPT package title");
+   return {date,items:matched.map(i=>({id:i.id,photoFile:i.photoFile,photoReady:i.photoReady}))};
+  }
+ }
+ const history=[...data.batches.filter(b=>append||b!==existing),...(data.supersededBatches||[])];
  const oldKeys=new Set(history.flatMap(b=>b.items.flatMap(i=>[i.dish,i.draft?.["Türkçe Ad"]].map(key).filter(Boolean))));
  const incoming=new Set(),snapshot=typeof snapshotDuplicateCheck==="function"?await snapshotDuplicateCheck():checkDuplicate;
  if(typeof snapshot!=="function")throw Error("Catalog unavailable");
@@ -158,8 +167,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   // Never replace a previously uploaded photo automatically.
   prepared.push({...item,id:previous?.id||randomUUID(),state:previous?.state==="rejected"?"rejected":"proposed",photoReady:Boolean(previous?.photoReady),previewState:previous?.photoReady?"ready":"awaiting_upload",chatPackage:true});
  }
- if(existing){
-  const same=prepared.every(i=>existing.items.some(o=>o.id===i.id));
+ if(existing&&append){existing.items.push(...prepared);delete existing.notifiedAt;delete existing.notificationAttemptAt;}else if(existing){
+  const same=existing.items.length===prepared.length&&prepared.every(i=>existing.items.some(o=>o.id===i.id));
   if(!same&&!input.replaceUnapproved)throw Error("Different daily batch");
   if(!same){
    data.supersededBatches??=[];
@@ -174,13 +183,14 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  importBridgePackage:({payload,photos,commit})=>locked(async()=>{
   if(!chatMode)throw Error("ChatGPT package mode disabled");
   if(!/^[a-f0-9]{40}$/.test(commit)||payload?.date!==day())throw Error("Invalid bridge identity");
-  const existing=data.batches.find(b=>b.date===payload.date);
-  if(existing?.bridgeCommit===commit)return {date:existing.date,alreadyImported:true};
-  if(existing?.items.some(i=>i.approvedAt||!["proposed","rejected"].includes(i.state)))throw Error("Batch already approved");
+  const existing=data.batches.find(b=>b.date===payload.date),append=payload.appendToDay===true;
+  if(existing?.bridgeCommit===commit||existing?.bridgeCommits?.includes(commit))return {date:existing.date,alreadyImported:true};
+  if(append&&payload.replaceUnapproved===true)throw Error("Different daily batch");
+  if(!append&&existing?.items.some(i=>i.approvedAt||!["proposed","rejected"].includes(i.state)))throw Error("Batch already approved");
   const items=validateChatPackage(payload);
-  if(!(photos instanceof Map)||photos.size!==9||!items.every(i=>Buffer.isBuffer(photos.get(i.photoFile))))throw Error("Invalid bridge photo set");
+  if(!(photos instanceof Map)||photos.size!==items.length||!items.every(i=>Buffer.isBuffer(photos.get(i.photoFile))))throw Error("Invalid bridge photo set");
   if(typeof savePhoto!=="function"||typeof photoPath!=="function")throw Error("Preview unavailable");
-  const history=[...data.batches.filter(b=>b!==existing),...(data.supersededBatches||[])];
+  const history=[...data.batches.filter(b=>append||b!==existing),...(data.supersededBatches||[])];
   const oldKeys=new Set(history.flatMap(b=>b.items.flatMap(i=>[i.dish,i.draft?.["Türkçe Ad"]].map(key).filter(Boolean))));
   const incoming=new Set(),snapshot=typeof snapshotDuplicateCheck==="function"?await snapshotDuplicateCheck():checkDuplicate;
   if(typeof snapshot!=="function")throw Error("Catalog unavailable");
@@ -193,8 +203,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
    if(existing?.items.some(i=>key(i.dish)===key(item.dish)&&key(i.country)===key(item.country)&&i.state==="rejected"))throw Error("Previously rejected dish");
    prepared.push({...item,id:randomUUID(),state:"proposed",photoReady:true,previewState:"ready",chatPackage:true});
   }
-  const same=existing?.items.length===9&&prepared.every(i=>existing.items.some(o=>key(o.dish)===key(i.dish)&&key(o.country)===key(i.country)));
-  if(existing&&!same&&payload.replaceUnapproved!==true)throw Error("Different daily batch");
+  const same=existing?.items.length===prepared.length&&prepared.every(i=>existing.items.some(o=>key(o.dish)===key(i.dish)&&key(o.country)===key(i.country)));
+  if(existing&&!append&&!same&&payload.replaceUnapproved!==true)throw Error("Different daily batch");
   const before=structuredClone(data),created=[];
   try{
    for(const item of prepared){
@@ -204,7 +214,9 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
     await savePhoto(item.id,photos.get(item.photoFile));
     if(!fs.existsSync(file))throw Error("Photo save failed");
    }
-   if(existing){
+   if(existing&&append){
+    existing.bridgeCommits=[...new Set([...(existing.bridgeCommits||[]),existing.bridgeCommit].filter(Boolean))];existing.items.push(...prepared);existing.bridgeCommit=commit;delete existing.notifiedAt;delete existing.notificationAttemptAt;
+   }else if(existing){
     const superseded=existing.items.filter(o=>!prepared.some(i=>key(i.dish)===key(o.dish)&&key(i.country)===key(o.country)));
     if(superseded.length){data.supersededBatches??=[];data.supersededBatches.push({date:existing.date,items:superseded});}
     Object.assign(existing,{items:prepared,bridgeCommit:commit});delete existing.notifiedAt;delete existing.notificationAttemptAt;
@@ -214,7 +226,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   return {date:payload.date,items:prepared.map(i=>({id:i.id,photoReady:true}))};
  }),
  queuePreviews:date=>locked(async()=>{if(chatMode)throw Error("ChatGPT package required");const batch=data.batches.find(b=>b.date===date);if(!batch)throw Error("Batch not found");if(typeof generatePhoto!=="function"||typeof describeDishes!=="function")throw Error("Preview unavailable");queuePreviews(batch,true);return structuredClone(batch);}),
- approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true});const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>(x.approvedAt||!["proposed","rejected"].includes(x.state))&&(!x.videoProvider||x.videoProvider==="seedance")&&!x.videoCancelled).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
+ approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true});await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
  setVideoPrompts:payload=>locked(async()=>{
   if(payload?.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date)||!Array.isArray(payload.items)||payload.items.length!==9)throw Error("Invalid prompt correction package");
   const batch=data.batches.find(b=>b.date===payload.date);
@@ -238,7 +250,6 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  approveGemini:id=>locked(async()=>{
   const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true});
-  const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>x.videoProvider==="gemini"&&x.approvedAt).length>=2)throw Error("Gemini video limit");
   await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="gemini";i.state="gemini";save();return structuredClone(i);
  }),
  attachVideo:(id,bytes)=>locked(async()=>{
