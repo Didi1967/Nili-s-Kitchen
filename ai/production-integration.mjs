@@ -4,6 +4,7 @@ import {createVideoQueue} from "./video-queue.mjs";
 import {createProductionStudio} from "./production-studio.mjs";
 import {createProductionEditor} from "./production-editor.mjs";
 import {createProductionContent} from "./production-content.mjs";
+import {createProductionVideoMedia} from "./production-video-media.mjs";
 import {createProductionBridge} from "./production-bridge.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
@@ -17,7 +18,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  strictVideoPrompt:typeof provider.validate==="function",videoMedia:createProductionVideoMedia(path.join(privateDir,"videos")),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();
@@ -41,7 +42,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
  function exportBatch(date){
   const batch=studio.list().batches.find(b=>b.date===date);
   if(!batch)throw Error("Batch not found");
-  const rows=batch.items.filter(i=>i.draft).map(i=>professionalRow({...i.draft,"Geçici ID":i.id,...(i.publication?{"Fotoğraf":"/recipe-import-images/ai-production-"+i.id+".jpg"}:{})}));
+  const rows=batch.items.filter(i=>i.draft&&!i.recipeCancelled).map(i=>professionalRow({...i.draft,"Geçici ID":i.id,...(i.publication?{"Fotoğraf":"/recipe-import-images/ai-production-"+i.id+".jpg"}:{})}));
   const workbook=xlsx.utils.book_new();
   xlsx.utils.book_append_sheet(workbook,xlsx.utils.aoa_to_sheet([["Nili’s Kitchen"],["Yeni Tarif Yükleme"],HEADERS,...rows]),"Yeni Tarif Yükleme");
   return xlsx.write(workbook,{bookType:"xlsx",type:"buffer"});
