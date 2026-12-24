@@ -44,5 +44,25 @@ test("previous proposals are supplied to the next day's editor and repeat is blo
  const candidates=Array.from({length:9},(_,i)=>({dish:"Dish "+i,country:"Country "+i}));
  const {studio}=fixture(t,{clock:()=>now,selectDishes:async h=>{history=h;return candidates;}});
  await studio.propose();assert.deepEqual(history,[]);
- now=new Date("2026-12-25T03:00:00Z");await assert.rejects(studio.propose(),/Repeated/);assert.equal(history.length,9);
+ now=new Date("2026-12-25T03:00:00Z");await assert.rejects(studio.propose(),/Not enough unique/);assert.equal(history.length,9);
+});
+
+test("reserves allow nine unique dishes despite duplicate candidates",async t=>{
+ const candidates=Array.from({length:12},(_,i)=>({dish:"Dish "+i,country:"Country "+i}));
+ const {studio}=fixture(t,{selectDishes:async()=>[{dish:"Dish 1",country:"Country 1"},...candidates],checkDuplicate:async c=>["Dish 0","Dish 2","Dish 3"].includes(c.dish)});
+ const b=await studio.propose();assert.equal(b.items.length,9);
+ assert.equal(b.items.some(i=>["Dish 0","Dish 2","Dish 3"].includes(i.dish)),false);
+ assert.equal(new Set(b.items.map(i=>i.country)).size,9);
+});
+test("insufficient new dishes creates no partial batch",async t=>{
+ const {studio}=fixture(t,{checkDuplicate:async c=>c.dish==="Dish 0"});
+ await assert.rejects(studio.propose(),/Not enough unique/);
+ assert.deepEqual(studio.list().batches,[]);
+});
+
+test("proposal uses one fresh catalog snapshot, approvals recheck live data",async t=>{
+ let snapshots=0,checks=0;
+ const {studio}=fixture(t,{snapshotDuplicateCheck:()=>{snapshots++;return ()=>false;},checkDuplicate:async()=>{checks++;return false;}});
+ const b=await studio.propose();assert.equal(snapshots,1);assert.equal(checks,0);
+ await studio.approveDish(b.items[0].id);assert.equal(checks,1);
 });
