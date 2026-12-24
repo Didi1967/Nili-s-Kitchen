@@ -9,4 +9,4 @@ jobs:
         with:
           node-version: '20'
       - run: node --check server.js
-      - run: node --test ai/integration.test.mjs
+      - run: node --test ai/*.test.mjs
