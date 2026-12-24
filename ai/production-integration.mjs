@@ -7,14 +7,14 @@ import {createProductionContent} from "./production-content.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
-export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId}){
+export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true"}){
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
  const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
  const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider});
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  generatePhoto:content.generatePhoto,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();
