@@ -66,3 +66,25 @@ test("proposal uses one fresh catalog snapshot, approvals recheck live data",asy
  const b=await studio.propose();assert.equal(snapshots,1);assert.equal(checks,0);
  await studio.approveDish(b.items[0].id);assert.equal(checks,1);
 });
+
+test("existing proposal gets info and a photo before first approval; no video and no repeated photo calls",async t=>{
+ let descriptions=0,photos=0;
+ const {studio,counts}=fixture(t,{previewEnabled:true,
+ describeDishes:async items=>{descriptions++;return items.map(i=>({id:i.id,description:"A traditional dish",ingredients:"Main ingredients",regionalNote:"Regional style"}));},
+ generatePhoto:async()=>{photos++;return true;}
+ });
+ const b=await studio.propose();assert.equal(b.items.length,9);await assert.rejects(studio.approveDish(b.items[0].id),/Preview required/);
+ for(let i=0;i<9;i++)await studio.tick();
+ assert.equal(descriptions,1);assert.equal(photos,9);assert.equal(counts().submissions,0);
+ assert.ok(studio.list().batches[0].items.every(i=>i.photoReady&&i.preview&&i.previewState==="ready"));
+ await studio.approveDish(b.items[0].id);await studio.tick();
+ assert.equal(photos,9);assert.equal(counts().submissions,1);
+});
+test("preview retry requires explicit request; next tick does not repeat failed photo",async t=>{
+ let attempts=0;
+ const {studio}=fixture(t,{previewEnabled:true,describeDishes:async items=>items.map(i=>({id:i.id,description:"dish",ingredients:"ingredients",regionalNote:"region"})),generatePhoto:async()=>{attempts++;throw Error("provider failure")}});
+ const b=await studio.propose();
+ for(let i=0;i<11;i++)await studio.tick();
+ assert.equal(attempts,9);assert.ok(studio.list().batches[0].items.every(i=>i.previewState==="attention"));
+ await studio.queuePreviews(b.date);await studio.tick();assert.equal(attempts,10);
+});
