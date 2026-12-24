@@ -43,3 +43,10 @@
 - User selected semi-automatic mode: no scheduled 08:00 menu, no production OpenAI text/image calls. NILI_PRODUCTION_CHAT_MODE=true; NILI_PRODUCTION_PREVIEW_PHOTOS=false. Existing approved video jobs continue polling; Seedance is paid only after first approval.
 - Admin request button opens ChatGPT and copies instructions; it cannot invoke a personal ChatGPT conversation through the website without an API. The user sends the request in the project chat, receives JSON and nine generated photo files, and selects all ten together in Admin. The importer verifies all nine recipe records and live catalog before accepting; partial photo upload can be retried before approval. Seven Seedance approvals per Almaty day remain; Gemini deferred.
 - 26 local tests passed, candidate server and all Admin inline JS syntax passed. No provider calls or live changes. Existing deployed server mount spreads integration return values, so only the four AI modules and new Admin are needed for this update. Legacy manual API endpoint is retained separately; its Admin form is hidden in chat mode.
+
+
+## Admin-triggered API mode
+- Explicit third mode: NILI_PRODUCTION_MANUAL_API=true, NILI_PRODUCTION_CHAT_MODE=false, NILI_PRODUCTION_PREVIEW_PHOTOS=false. No scheduled 08:00 proposal and no new recipe/photo calls without an explicit Admin click. Existing modes remain available.
+- Admin starts a durable daily job; the worker prepares unfinished recipes, social copy, video prompts, and photos sequentially. Current-day IDs and completed stages are reused. Failed or interrupted calls pause; retry must be explicitly authorized. The existing photo-provider verification/quota circuit breaker is preserved.
+- Readiness checks configuration only, not provider entitlement or billing. Before deployment confirm image-model access, organization verification and API billing; this is paid API mode (not personal ChatGPT subscription usage). Seedance needs the first approval; publication needs the second. No provider call or deployment in development.
+- Update existing deployed AI modules and patch only the Admin production script. See scripts/PRODUCTION-DEPLOYMENT.md.
