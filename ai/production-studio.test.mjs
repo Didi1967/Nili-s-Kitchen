@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {createProductionStudio} from "./production-studio.mjs";
+import {createProductionStudio,previewErrorCode} from "./production-studio.mjs";
 function fixture(t,overrides={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-production-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const jobs=[];let submissions=0,published=0;
@@ -85,6 +85,20 @@ test("preview retry requires explicit request; next tick does not repeat failed 
  const {studio}=fixture(t,{previewEnabled:true,describeDishes:async items=>items.map(i=>({id:i.id,description:"dish",ingredients:"ingredients",regionalNote:"region"})),generatePhoto:async()=>{attempts++;throw Error("provider failure")}});
  const b=await studio.propose();
  for(let i=0;i<11;i++)await studio.tick();
- assert.equal(attempts,9);assert.ok(studio.list().batches[0].items.every(i=>i.previewState==="attention"));
- await studio.queuePreviews(b.date);await studio.tick();assert.equal(attempts,10);
+ assert.equal(attempts,1);assert.ok(studio.list().batches[0].items.every(i=>i.previewState==="attention"));assert.equal(studio.list().previewBlock.code,"PREVIEW_UNKNOWN_ERROR");
+ await studio.queuePreviews(b.date);await studio.tick();assert.equal(attempts,2);
+});
+
+test("preview provider failures are classified without recording sensitive content",()=>{
+ assert.equal(previewErrorCode(Object.assign(Error("Your organization must be verified. secret-token"),{status:403})),"OPENAI_ORGANIZATION_VERIFICATION_REQUIRED");
+ assert.equal(previewErrorCode(Object.assign(Error("secret payload"),{status:429})),"OPENAI_HTTP_429");
+ assert.equal(previewErrorCode(Object.assign(Error("private path"),{code:"EACCES"})),"PHOTO_FILE_EACCES");
+});
+test("legacy failed preview queue pauses after restart until explicit retry",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-preview-migrate-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json"),date="2026-12-24";
+ fs.writeFileSync(file,JSON.stringify({batches:[{date,items:[{id:"old",dish:"A",country:"B",state:"proposed",previewState:"attention"},{id:"new",dish:"C",country:"D",state:"proposed",previewState:"queued"}]}]}));
+ let attempts=0;const {studio}=fixture(t,{file,previewEnabled:true,generatePhoto:async()=>{attempts++}});
+ await studio.tick();assert.equal(attempts,0);assert.equal(studio.list().previewBlock.code,"PREVIOUS_PREVIEW_FAILURE");
+ assert.ok(studio.list().batches[0].items.every(i=>i.previewState==="attention"));
 });
