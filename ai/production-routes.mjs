@@ -7,9 +7,11 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{}})
  app.post(base+"/:id/reject",wrap(req=>studio.reject(req.params.id)));
  app.post(base+"/:id/approve-video",wrap(req=>studio.approveVideo(req.params.id)));
  let active=false;
+ let attemptedDate="";
  async function tick(){if(active||!enabled)return;active=true;try{
  const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Almaty",hour:"2-digit",hourCycle:"h23"}).format(new Date());
- if(hour==="08")await studio.propose();
+ const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty"}).format(new Date());
+ if(hour==="08"&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch{onError("Daily proposal blocked");}}
  await studio.tick();
  }catch{onError("Production scheduler blocked");}finally{active=false;}}
  const timer=setInterval(tick,60000);timer.unref();
