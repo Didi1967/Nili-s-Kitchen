@@ -13,7 +13,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
  chatMode=chatMode||bridgeEnabled;
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
  const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
- const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider});
+ const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider,referencePhoto:id=>fs.readFileSync(content.photoPath(id))});
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
