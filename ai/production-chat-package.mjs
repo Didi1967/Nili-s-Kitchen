@@ -1,0 +1,25 @@
+import {HEADERS,professionalRow} from "./professional-recipe.mjs";
+
+const reserved=new Set(["Geçici ID","Recipe ID","System Key","Yayına Açık","Fotoğraf","E-Kitap Görsel URL","Kaynak URL","Doğrulama Kaynağı","Doğrulama Durumu","Editoryal Durum","Editör Kararı","Editör Notu"]);
+export const CHAT_FIELDS=HEADERS.filter(k=>!reserved.has(k));
+const valid=(v,max=8000)=>typeof v==="string"&&Boolean(v.trim())&&v.length<=max;
+export function validateChatPackage(input){
+ if(!input||input.version!==1||!Array.isArray(input.items)||input.items.length!==9)throw Error("Invalid ChatGPT package");
+ const names=new Set(),files=new Set(),countries=new Set();
+ return input.items.map((i)=>{
+  if(!i||!valid(i.dish,200)||!valid(i.country,200)||!/^([A-Z]{2})$/.test(i.countryCode)||countries.has(i.countryCode))throw Error("Invalid ChatGPT package country");
+  countries.add(i.countryCode);
+  const key=i.dish.trim().toLowerCase();
+  if(names.has(key))throw Error("Duplicate ChatGPT package title");names.add(key);
+  if(typeof i.photoFile!=="string"||!/^[-a-zA-Z0-9_]+\.(jpg|jpeg|png|webp)$/i.test(i.photoFile)||files.has(i.photoFile.toLowerCase()))throw Error("Invalid ChatGPT package photo");
+  files.add(i.photoFile.toLowerCase());
+  if(!i.preview||!["description","ingredients","regionalNote"].every(k=>valid(i.preview[k],1000)))throw Error("Invalid ChatGPT package preview");
+  if(!i.draft||!CHAT_FIELDS.every(k=>valid(i.draft[k]))||!["Kolay","Orta","Zor"].includes(i.draft["Zorluk"]))throw Error("Invalid ChatGPT package recipe");
+  if(!valid(i.draft.socialTitle)||!valid(i.draft.socialDescription)||!Array.isArray(i.draft.hashtags)||i.draft.hashtags.length!==5||!i.draft.hashtags.every(t=>typeof t==="string"&&/^#[a-zA-Z0-9_]+$/.test(t))||new Set(i.draft.hashtags.map(t=>t.toLowerCase())).size!==5)throw Error("Invalid ChatGPT package social copy");
+  if(typeof i.videoPrompt!=="string"||i.videoPrompt.trim().length<4500||i.videoPrompt.length>=5000)throw Error("Invalid ChatGPT package prompt");
+  const draft=Object.fromEntries(CHAT_FIELDS.map(k=>[k,i.draft[k].trim()]));
+  Object.assign(draft,{"Orijinal Ad":i.dish.trim(),"Ana Ülke":i.country.trim(),"Doğrulama Durumu":"Doğrulama gerekli","Editoryal Durum":"Taslak","Editör Kararı":"Bekliyor",socialTitle:i.draft.socialTitle.trim(),socialDescription:i.draft.socialDescription.trim(),hashtags:i.draft.hashtags});
+  professionalRow(draft);
+  return {dish:i.dish.trim(),country:i.country.trim(),countryCode:i.countryCode,photoFile:i.photoFile,preview:Object.fromEntries(["description","ingredients","regionalNote"].map(k=>[k,i.preview[k].trim()])),draft,videoPrompt:i.videoPrompt.trim()};
+ });
+}
