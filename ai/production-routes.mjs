@@ -15,6 +15,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
  app.get(base,wrap(()=>({...studio.list(),enabled,chatMode,bridge:bridge?.status()})));
+ app.get(base+"/progress",wrap(()=>studio.progress()));
  if(bridge)app.post(base+"/bridge/retry",wrap(()=>bridge.retry()));
  app.post(base+"/propose",wrap(()=>studio.propose()));
  app.post(base+"/chat-package",wrap(req=>studio.importChatPackage(req.body)));
@@ -24,6 +25,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  app.post(base+"/:id/prompt",wrap(req=>studio.setVideoPrompt(req.params.id,req.body?.prompt)));
  app.post(base+"/:id/approve-gemini",wrap(req=>studio.approveGemini(req.params.id)));
  app.post(base+"/:id/retry-video",wrap(req=>studio.retryVideo(req.params.id)));
+ app.post(base+"/:id/retry-gemini",wrap(req=>studio.retryGemini(req.params.id)));
  app.post(base+"/:id/cancel-part",wrap(req=>studio.cancelPart(req.params.id,req.body?.part)));
  if(videoUpload)app.post(base+"/:id/video-upload",videoUpload,wrap(req=>studio.attachVideo(req.params.id,req.file?.buffer)));
  app.get(base+"/logo",(req,res)=>{res.setHeader("Cache-Control","private, no-store");res.attachment("Nili-Kitchen-AI.webp").send(fs.readFileSync(new URL("./assets/nili-video-logo.webp",import.meta.url)));});

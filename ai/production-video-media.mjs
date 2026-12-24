@@ -28,5 +28,15 @@ export function createProductionVideoMedia(directory,{probe=exec,extract=exec}={
   finally{fs.rmSync(temp,{force:true});fs.rmSync(frame,{force:true});}
   return {duration:8,ratio:"9:16"};
  }
- return {store,videoPath:id=>mediaPath(id,"mp4"),coverPath:id=>mediaPath(id,"jpg")};
+ function retire(id){
+  const files=[mediaPath(id,"mp4"),mediaPath(id,"jpg")];
+  if(files.some(f=>!fs.lstatSync(f).isFile()))throw Error("Video archive required");
+  const history=path.join(directory,"history"),archiveId=randomUUID(),target=path.join(history,archiveId);
+  fs.mkdirSync(history,{recursive:true,mode:0o700});fs.mkdirSync(target,{mode:0o700});
+  const moved=[];
+  const rollback=()=>{for(const [a,b] of moved.reverse())fs.renameSync(b,a);fs.rmdirSync(target);};
+  try{for(const a of files){const b=path.join(target,path.basename(a));fs.renameSync(a,b);moved.push([a,b]);}}catch(e){rollback();throw e;}
+  return {id:archiveId,rollback};
+ }
+ return {store,retire,videoPath:id=>mediaPath(id,"mp4"),coverPath:id=>mediaPath(id,"jpg")};
 }

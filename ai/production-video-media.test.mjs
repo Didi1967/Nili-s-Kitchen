@@ -31,3 +31,11 @@ test("legacy FFprobe stream metadata rejects rotated videos without archive writ
   assert.deepEqual(fs.readdirSync(dir),[]);
  }
 });
+test("retry retires old MP4 and cover without deletion and can roll back",t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-retire-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const id="12345678-1234-1234-1234-123456789abc",media=createProductionVideoMedia(dir);
+ fs.writeFileSync(media.videoPath(id),"old video");fs.writeFileSync(media.coverPath(id),"old cover");
+ const retired=media.retire(id);assert.equal(fs.existsSync(media.videoPath(id)),false);
+ assert.equal(fs.readFileSync(path.join(dir,"history",retired.id,id+".mp4"),"utf8"),"old video");
+ retired.rollback();assert.equal(fs.readFileSync(media.videoPath(id),"utf8"),"old video");assert.equal(fs.readFileSync(media.coverPath(id),"utf8"),"old cover");
+});

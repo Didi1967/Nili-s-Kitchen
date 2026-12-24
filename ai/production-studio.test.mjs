@@ -215,3 +215,22 @@ test("final approval archives existing Seedance result before publicity; failure
  fail=false;await studio.approveVideo(id);
  assert.equal(archives,1);assert.equal(counts().published,1);assert.equal(counts().submissions,1);assert.equal(studio.list().batches[0].items[0].localVideo,true);
 });
+test("seven Seedance and two Gemini meal assignments allow unlimited explicit retries on the same day",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-unlimited-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let retired=0;
+ const {studio,counts}=fixture(t,{chatMode:true,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer),videoMedia:{store:async()=>{},retire:()=>({id:"archive-"+(++retired),rollback(){}})}});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"b".repeat(40)});
+ const ids=b.items.map(i=>i.id);
+ for(const id of ids.slice(0,7))await studio.approveDish(id);
+ await assert.rejects(studio.approveDish(ids[7]),/Seven video limit/);
+ for(const id of ids.slice(7))await studio.approveGemini(id);
+ await studio.tick();
+ const progressing=studio.progress().items.find(x=>x.id===ids[0]);assert.equal(progressing.jobState,"submitted");assert.equal(progressing.retryAllowed,false);assert.equal(progressing.attempts,1);
+ await assert.rejects(studio.retryVideo(ids[0]));await studio.tick();assert.equal(counts().submissions,7);
+ for(let n=0;n<3;n++){await studio.retryVideo(ids[0]);await assert.rejects(studio.retryVideo(ids[0]));await studio.tick();await studio.tick();}
+ assert.equal(counts().submissions,10);assert.equal(studio.progress().items.find(x=>x.id===ids[0]).attempts,4);
+ await studio.attachVideo(ids[7],Buffer.from("first"));await studio.retryGemini(ids[7]);await studio.attachVideo(ids[7],Buffer.from("second"));await studio.retryGemini(ids[7]);
+ assert.equal(retired,2);assert.equal(counts().submissions,10);assert.equal(studio.list().batches[0].items[7].state,"gemini");
+ assert.equal(studio.list().batches[0].items[7].previousAttempts.length,2);
+});
