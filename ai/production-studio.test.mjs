@@ -39,3 +39,10 @@ test("notification only once per proposal and review",async t=>{
  await studio.approveDish(b.items[0].id);await studio.tick();await studio.tick();await studio.notifyPending(notify);await studio.notifyPending(notify);
  assert.deepEqual(messages,["proposal","review"]);
 });
+test("previous proposals are supplied to the next day's editor and repeat is blocked",async t=>{
+ let now=new Date("2026-12-24T03:00:00Z");let history;
+ const candidates=Array.from({length:9},(_,i)=>({dish:"Dish "+i,country:"Country "+i}));
+ const {studio}=fixture(t,{clock:()=>now,selectDishes:async h=>{history=h;return candidates;}});
+ await studio.propose();assert.deepEqual(history,[]);
+ now=new Date("2026-12-25T03:00:00Z");await assert.rejects(studio.propose(),/Repeated/);assert.equal(history.length,9);
+});
