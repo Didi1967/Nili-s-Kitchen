@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {createProductionIntegration} from "./production-integration.mjs";
+import {HEADERS} from "./professional-recipe.mjs";
+test("production integration completes two approvals, photo, workbook and protected publish",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-integration-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const mediaDir=path.join(dir,"media");fs.mkdirSync(mediaDir);const live=path.join(dir,"approved.json");fs.writeFileSync(live,"[]");
+ const workbook={Sheets:{"Tarifler":[["Orijinal Ad","Türkçe Ad","Ana Ülke"],["Old meal","Eski yemek","Türkiye"]],"Yeni Tarif Yükleme":[HEADERS],"Sisteme Aktarım":[["Yemek Adı","Ülke / Bölge / Mutfak"]],"Harici Tarif Arşivi":[["Harici Tarif Başlığı","Ülke / Bölge","Mutfak"]]}};
+ const xlsx={readFile:()=>workbook,utils:{sheet_to_json:s=>s.map(r=>[...r]),book_new:()=>({}),aoa_to_sheet:r=>r,book_append_sheet:(w,s,n)=>w[n]=s},write:w=>Buffer.from(JSON.stringify(w))};
+ const fields=Object.fromEntries(HEADERS.map(k=>[k,"Test "+k]));
+ const codes=["TR","FR","IT","JP","BR","DE","VN","MX","AT"];
+ const candidates=codes.map((countryCode,i)=>({dish:"Unique dish "+i,country:"Country "+i,countryCode}));
+ const client={chat:{completions:{create:async req=>{
+  const system=req.messages[0].content;
+  const result=system.startsWith("Select")?{items:candidates}:system.startsWith("Generate")?{fields,socialTitle:"Dish",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]}:{prompt:"x".repeat(4600)};
+  return {choices:[{message:{content:JSON.stringify(result)}}]};
+ }}},images:{generate:async()=>({data:[{b64_json:Buffer.from("photo").toString("base64")}]})}};
+ const sharp=()=>({rotate(){return this},resize(){return this},jpeg(){return this},async toBuffer(){return Buffer.from("jpeg")}});
+ let submits=0;
+ const provider={configured:()=>true,submit:async()=>{submits++;return{id:"task"}},status:async()=>({status:"succeeded",videoUrl:"https://example.com/v.mp4"})};
+ const readApproved=()=>JSON.parse(fs.readFileSync(live,"utf8"));
+ const {studio,exportBatch}=createProductionIntegration({xlsx,sharp,client,model:"mock",imageModel:"mock",provider,privateDir:path.join(dir,"private"),masterFile:"mock",catalogFiles:[live],mediaDir,
+ buildRecipe:(row,headers)=>{const r=Object.fromEntries(headers.map((h,i)=>[h,row[i]]));return {title:r["Türkçe Ad"],mediaUrl:r["Fotoğraf"]}},
+ readApproved,writeApproved:rows=>fs.writeFileSync(live,JSON.stringify(rows)),nextRecipeId:()=>"NK0001"});
+ const b=await studio.propose();assert.equal(b.items.length,9);const id=b.items[0].id;
+ assert.equal(submits,0);await assert.rejects(studio.approveVideo(id));
+ await studio.approveDish(id);await studio.tick();await studio.tick();
+ assert.equal(submits,1);assert.equal(readApproved().length,0);assert.equal(studio.list().batches[0].items[0].photoReady,true);
+ const data=JSON.parse(exportBatch(b.date));assert.deepEqual(data["Yeni Tarif Yükleme"][2],HEADERS);assert.equal(data["Yeni Tarif Yükleme"][3][40],"Hayır");
+ await studio.approveVideo(id);const rows=readApproved();assert.equal(rows.length,1);assert.equal(rows[0].publishEnabled,true);assert.equal(rows[0].importRecipeId,"NK0001");assert.ok(fs.existsSync(path.join(mediaDir,"ai-production-"+id+".jpg")));
+ await assert.rejects(studio.approveVideo(id));assert.equal(readApproved().length,1);
+});
