@@ -945,10 +945,10 @@ body {
       <button id="tabMail" type="button" onclick="showAdminTab('mail')">Mail gönder</button>
       <button id="tabAi" type="button" onclick="showAdminTab('ai')">AI Studio</button>
     </nav>
-<section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2>Günlük Otomatik Üretim</h2>
-<p>Her gün Almatı saatiyle 08:00'de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler. Video ve fotoğrafı kontrol ederek ikinci onayı verin.</p>
+<section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2 id="productionHeading">Üretim Stüdyosu</h2>
+<p id="productionHelp">Her gün Almatı saatiyle 08:00'de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler. Video ve fotoğrafı kontrol ederek ikinci onayı verin.</p>
 <p id="productionStatus" role="status"></p><button type="button" id="productionReload">Yenile</button>
-<button type="button" id="productionPropose">Bugünün 9 yemeğini getir</button><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
+<button type="button" id="productionPropose" hidden>Bugünün 9 yemeğini getir</button><button type="button" id="productionChatRequest" hidden>ChatGPT’ye 9 yemek hazırlat</button><button type="button" id="productionPackage" hidden>9 yemek paketini yükle</button><input id="productionPackageFiles" type="file" multiple accept=".json,.jpg,.jpeg,.png,.webp" hidden><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card" id="legacyRecipeCard"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
     <section id="panelReview" class="admin-tab-panel active">
       <section class="admin-import-panel">
         <h2 data-i18n="importTitle">Excel ile toplu tarif yükle</h2>
@@ -3303,7 +3303,8 @@ el("aiRecipeForm").onsubmit=e=>{e.preventDefault();run(async()=>{if(!confirm("Ü
 const el=id=>document.getElementById(id);
 const root=el("productionBatches"),status=el("productionStatus");
 const base=API_BASE+"/admin/ai/production";
-let busy=false,photoUrls=[];
+let busy=false,photoUrls=[],latestData=null;
+const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Seedance üretiyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli"};
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
 function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn);return b}
@@ -3315,9 +3316,16 @@ async function req(suffix="",options={}){
 async function act(id,action){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST"});await load()}
 async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status.textContent=e.message}finally{busy=false}}
 async function load(){
- const data=await (await req()).json();
+ const data=await (await req()).json();latestData=data;
+ const chat=Boolean(data.chatMode);
+ el("productionHeading").textContent=chat?"Yarı Otomatik Üretim":"Günlük Otomatik Üretim";
+ el("productionHelp").textContent=chat?"Saat yok. ChatGPT’ye 9 yemek hazırlatın, JSON ve 9 fotoğrafı birlikte yükleyin. İlk 7 yemek onayından sonra Seedance çalışır. İkinci onay yayınlar.":"Her gün Almatı saatiyle 08:00’de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler.";
+ el("productionPropose").hidden=chat;
+ el("productionChatRequest").hidden=!chat;
+ el("productionPackage").hidden=!chat;
+ const legacy=el("legacyRecipeCard")||el("aiRecipeForm")?.closest(".admin-table-card");if(legacy)legacy.hidden=chat;
  for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
- status.textContent=data.enabled?"Otomasyon etkin":"Otomasyon kapalı";
+ status.textContent=data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
  for(const batch of [...data.batches].reverse()){
   const box=node("section");box.style.margin="18px 0";
   const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt).length);
@@ -3326,7 +3334,7 @@ async function load(){
   if(proposed.length){
    const missing=proposed.filter(i=>!i.preview||!i.photoReady);
    box.append(node("p","Önizleme: "+(proposed.length-missing.length)+" / "+proposed.length+" hazır"));
-   if(missing.length)box.append(button("Eksik önizlemeleri hazırla",async()=>{
+   if(missing.length&&!chat)box.append(button("Eksik önizlemeleri hazırla",async()=>{
     if(confirm("Eksik yemek bilgileri ve fotoğrafları için ücretli API üretimi başlatılsın mı? Video üretilmez.")){
      await req("/preview/"+encodeURIComponent(batch.date),{method:"POST"});await load();
     }
@@ -3350,12 +3358,12 @@ async function load(){
      try{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);
       const img=node("img");img.src=url;img.alt=i.dish;img.loading="lazy";img.style.cssText="width:100%;max-width:280px;aspect-ratio:1;object-fit:cover;display:block;border-radius:8px;margin:8px 0";card.append(img);photoVisible=true;
      }catch{card.append(node("p","Fotoğraf açılamadı. Yenileyin."));}
-    }else card.append(node("p",i.previewState==="attention"?"Önizleme tamamlanamadı; tekrar hazırlayabilirsiniz.":i.previewState==="preparing"?"Fotoğraf hazırlanıyor…":i.previewState==="queued"?"Fotoğraf sırada":"Fotoğraf henüz yok"));
-    if(!i.photoReady&&i.previewState==="attention"){
+    }else card.append(node("p",chat?"ChatGPT paketi veya fotoğraf bekleniyor":i.previewState==="attention"?"Önizleme tamamlanamadı; tekrar hazırlayabilirsiniz.":i.previewState==="preparing"?"Fotoğraf hazırlanıyor…":i.previewState==="queued"?"Fotoğraf sırada":"Fotoğraf henüz yok"));
+    if(!i.photoReady&&(chat?i.chatPackage:i.previewState==="attention")){
      const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
      card.append(input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
     }
-    card.append(button("Yemeği onayla",async()=>{if(confirm("Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible),button("Reddet",()=>act(i.id,"reject")));
+    card.append(button("Yemeği onayla",async()=>{if(confirm(chat?"Seedance video üretimine izin veriyor musunuz?":"Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible||(chat&&!i.chatPackage)),button("Reddet",()=>act(i.id,"reject")));
     if(!remaining)card.append(node("p","Seedance limiti doldu. Gemini bekleniyor."));
    }
    if(i.state==="review"){
@@ -3384,6 +3392,43 @@ async function load(){
 }
 el("tabAi").addEventListener("click",()=>run(load));el("productionReload").onclick=()=>run(load);
 el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
+el("productionChatRequest").onclick=()=>{
+ const date=almatyDate();
+ const current=latestData?.batches.find(b=>b.date===date);
+ const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
+ const task="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan 9 farklı ülkeden yemek, fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance için 4500–4999 karakter video promptu. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve dokuz ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut öneriler (mükerrer kontrolünden sonra kullan veya değiştir): "+list:"");
+ window.open("https://chatgpt.com/","_blank","noopener");
+ if(navigator.clipboard)navigator.clipboard.writeText(task).then(()=>{status.textContent="İstek kopyalandı. Nili’s Kitchen sohbetine yapıştırıp gönderin."}).catch(()=>window.prompt("Bu isteği kopyalayın:",task));
+ else window.prompt("Bu isteği kopyalayın:",task);
+};
+el("productionPackage").onclick=()=>el("productionPackageFiles").click();
+el("productionPackageFiles").onchange=()=>run(async()=>{
+ const input=el("productionPackageFiles"),files=[...input.files];input.value="";
+ if(!files.length)return;
+ const json=files.filter(f=>/\.json$/i.test(f.name)),photos=files.filter(f=>/\.(jpg|jpeg|png|webp)$/i.test(f.name));
+ if(json.length!==1||photos.length!==9||files.length!==10)throw Error("Bir JSON ve 9 fotoğrafı birlikte seçin.");
+ if(json[0].size>950000||photos.some(f=>f.size>20*1024*1024))throw Error("Paket veya fotoğraf dosyası çok büyük.");
+ const payload=JSON.parse(await json[0].text()),byName=new Map(photos.map(f=>[f.name,f]));
+ if(payload.version!==1||payload.items?.length!==9||byName.size!==9||new Set(payload.items.map(i=>i.photoFile)).size!==9||!payload.items.every(i=>byName.has(i.photoFile)))throw Error("JSON ile fotoğraf dosya adları eşleşmiyor.");
+ const date=almatyDate();
+ const existing=latestData?.batches.find(b=>b.date===date);
+ if(existing&&!payload.items.every(i=>existing.items.some(o=>o.dish===i.dish&&o.country===i.country))){
+  if(!confirm("Bugünkü onaylanmamış liste yeni paket ile değiştirilsin mi?"))return;
+  payload.replaceUnapproved=true;
+ }else payload.replaceUnapproved=false;
+ status.textContent="Tarifler ve mükerrer kayıtlar kontrol ediliyor…";
+ const result=await (await req("/chat-package",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})).json();
+ let count=0;
+ for(const i of result.items){
+  if(!i.photoReady){
+   const form=new FormData();form.append("photo",byName.get(i.photoFile));
+   try{await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:form});}
+   catch(e){throw Error("Fotoğraf "+(count+1)+"/9 yüklenemedi. Aynı paketi tekrar seçin. "+e.message);}
+  }
+  status.textContent="Fotoğraf "+(++count)+"/9 hazır";
+ }
+ await load();status.textContent="9 yemek ve fotoğraf hazır. Onayınızı bekliyor.";
+});
 setInterval(()=>{if(el("panelAi").classList.contains("active")&&!root.querySelector("input[type=file]")&&!root.querySelector("video"))run(load)},60000);
 })();
 </script>
