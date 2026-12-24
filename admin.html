@@ -945,7 +945,10 @@ body {
       <button id="tabMail" type="button" onclick="showAdminTab('mail')">Mail gönder</button>
       <button id="tabAi" type="button" onclick="showAdminTab('ai')">AI Studio</button>
     </nav>
-<section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
+<section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2>Günlük Otomatik Üretim</h2>
+<p>Her gün Almatı saatiyle 08:00'de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler. Video ve fotoğrafı kontrol ederek ikinci onayı verin.</p>
+<p id="productionStatus" role="status"></p><button type="button" id="productionReload">Yenile</button>
+<button type="button" id="productionPropose">Bugünün 9 yemeğini getir</button><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
     <section id="panelReview" class="admin-tab-panel active">
       <section class="admin-import-panel">
         <h2 data-i18n="importTitle">Excel ile toplu tarif yükle</h2>
@@ -3293,6 +3296,71 @@ el("tabAi").addEventListener("click",()=>run(load));
 el("aiReload").onclick=()=>run(load);
 el("aiVideoForm").onsubmit=e=>{e.preventDefault();run(async()=>{await req("/videos",{prompt:el("aiPrompt").value});el("aiPrompt").value="";await load()})};
 el("aiRecipeForm").onsubmit=e=>{e.preventDefault();run(async()=>{if(!confirm("Ücretli tarif taslağı oluşturulsun mu?"))return;const d=await req("/recipe-draft",{dish:el("aiDish").value,country:el("aiCountry").value,language:el("aiLanguage").value});el("aiDraft").value=JSON.stringify(d,null,2);status("Taslak hazır.")})};
+})();
+</script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id);
+const root=el("productionBatches"),status=el("productionStatus");
+const base=API_BASE+"/admin/ai/production";
+let busy=false,photoUrls=[];
+const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Seedance üretiyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli"};
+const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
+function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn);return b}
+async function req(suffix="",options={}){
+ const r=await adminFetch(base+suffix,options);
+ if(!r.ok)throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");
+ return r;
+}
+async function act(id,action){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST"});await load()}
+async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status.textContent=e.message}finally{busy=false}}
+async function load(){
+ const data=await (await req()).json();
+ for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
+ status.textContent=data.enabled?"Otomasyon etkin":"Otomasyon kapalı";
+ for(const batch of [...data.batches].reverse()){
+  const box=node("section");box.style.margin="18px 0";
+  const remaining=Math.max(0,7-batch.items.filter(i=>i.approvedAt).length);
+  box.append(node("h3",batch.date+" — "+remaining+" Seedance onay hakkı"));
+  box.append(button("43 sütunlu tarif Excel'i",async()=>{
+   const r=await req("/export/"+encodeURIComponent(batch.date));const u=URL.createObjectURL(await r.blob());
+   const a=node("a");a.href=u;a.download="Nili-Yeni-Tarif-"+batch.date+".xlsx";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
+  },!batch.items.some(i=>i.draft)));
+  for(const i of batch.items){
+   const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
+   card.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]||i.state));
+   if(i.problem)card.append(node("p",i.problem));
+   if(i.state==="proposed"){
+    card.append(button("Yemeği onayla",async()=>{if(confirm("Ücretli tarif, fotoğraf ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0),button("Reddet",()=>act(i.id,"reject")));
+    if(!remaining)card.append(node("p","Seedance limiti doldu. Gemini bekleniyor."));
+   }
+   if(i.state==="review"){
+    try{const u=new URL(i.videoUrl);if(u.protocol==="https:"){
+     const link=node("a","Videoyu izle");link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";card.append(link);
+     const video=node("video");video.src=u.href;video.controls=true;video.preload="none";video.style.cssText="display:block;max-height:420px;max-width:100%;margin:8px 0";card.append(video);
+    }}catch{}
+    if(i.photoReady){
+     try{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);
+      const img=node("img");img.src=url;img.alt=i.dish;img.style.cssText="max-width:240px;max-height:240px;display:block;margin:8px 0";card.append(img);
+     }catch{card.append(node("p","Fotoğraf yüklenemedi; yayınlamayın."));}
+    }else{
+     const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
+     card.append(node("p","Fotoğraf eksik; yayın için yükleyin."),input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
+    }
+    card.append(button("Videoyu ve tarifi onayla, yayınla",async()=>{if(confirm("Video, fotoğraf ve tarif doğru mu? Mükerrer kontrolünden sonra tarif sitede yayınlanacak."))await act(i.id,"approve-video")},!i.photoReady),button("Reddet",()=>act(i.id,"reject")));
+   }
+   if(i.draft){
+    const details=node("details");details.append(node("summary","Tarif, Excel alanları ve sosyal medya metni"));
+    for(const [k,v] of Object.entries(i.draft)){const p=node("p");p.append(node("strong",k+": "),node("span",Array.isArray(v)?v.join(" "):String(v)));details.append(p)}card.append(details);
+   }
+   if(i.publication)card.append(node("p","Tarif ID: "+i.publication.recipeId));
+   box.append(card);
+  }root.append(box);
+ }
+}
+el("tabAi").addEventListener("click",()=>run(load));el("productionReload").onclick=()=>run(load);
+el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
+setInterval(()=>{if(el("panelAi").classList.contains("active")&&!root.querySelector("input[type=file]")&&!root.querySelector("video"))run(load)},60000);
 })();
 </script>
 </body>
