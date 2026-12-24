@@ -24,7 +24,7 @@ export function createVideoQueue({file,provider,limit=100}){
     list:()=>structuredClone(jobs),
     enqueue(prompt){
       if(typeof prompt!=="string"||!prompt.trim()||prompt.length>=5000)throw new Error("Invalid prompt");
-      if(jobs.length>=limit)throw new Error("Queue capacity reached");
+      if(jobs.filter(j=>["queued","submitting","submitted","running"].includes(j.state)).length>=limit)throw new Error("Queue capacity reached");
       const j={id:randomUUID(),prompt:prompt.trim(),state:"queued",createdAt:new Date().toISOString()};
       save([...jobs,j]);return structuredClone(j);
     },
@@ -50,3 +50,4 @@ export function createVideoQueue({file,provider,limit=100}){
     cancel(id){if(get(id).state!=="queued")throw new Error("Only queued jobs can be cancelled");return update(id,{state:"cancelled"});}
   };
 }
+

@@ -2,6 +2,9 @@ import {createModelArk} from "./ai/modelark-client.mjs";
 import {createRecipeDraftClient} from "./ai/recipe-draft-client.mjs";
 import {createVideoQueue} from "./ai/video-queue.mjs";
 import {mountAiRoutes} from "./ai/admin-routes.mjs";
+import {createProductionIntegration} from "./ai/production-integration.mjs";
+import {mountProductionRoutes} from "./ai/production-routes.mjs";
+import * as productionXlsx from "xlsx";
 import express from "express";
 import multer from "multer";
 import cors from "cors";
@@ -5833,6 +5836,30 @@ if (process.env.NILI_AI_ENABLED === "true") {
   const recipeClient = createRecipeDraftClient({client:openai,model:process.env.NILI_AI_RECIPE_MODEL});
   const videoQueue = createVideoQueue({file:storagePath("ai-private","video-queue.json"),provider:videoProvider});
   mountAiRoutes(app,{videoQueue,videoProvider,recipeClient});
+  if (process.env.NILI_PRODUCTION_ENABLED === "true") {
+    // Production is independently opt-in; missing prerequisites fail closed.
+    const xlsx=productionXlsx.default || productionXlsx;
+    const production=createProductionIntegration({
+      xlsx,sharp,client:openai,model:process.env.NILI_AI_RECIPE_MODEL,
+      imageModel:process.env.NILI_AI_IMAGE_MODEL,provider:videoProvider,
+      privateDir:storagePath("ai-private","production"),
+      masterFile:professionalExcelMasterFile,
+      catalogFiles:[getApprovedRecipesFile(),getPendingRecipesFile(),recipeCatalogFile],
+      mediaDir:recipeImportImageDir,
+      buildRecipe:(row,headers)=>buildAdminImportRecipe(row,new Map(headers.map((h,i)=>[normalizeImportHeader(h),i])),4),
+      readApproved:readApprovedRecipes,
+      writeApproved:recipes=>writeApprovedRecipes(recipes,{reason:"ai-production-publish"}),
+      nextRecipeId:nextAvailableApprovedRecipeId
+    });
+    mountProductionRoutes(app,{...production,enabled:true,
+      photoUpload:multer({storage:multer.memoryStorage(),limits:{fileSize:20*1024*1024,files:1}}).single("photo"),
+      notify:message=>sendMailSafe({to:firstConfiguredEmail(getAdminAlertEmail()),
+        subject:message.type==="proposal"?"Nili’s Kitchen — Günün 9 yemeği":"Nili’s Kitchen — Videolar onay bekliyor",
+        text:message.date+"\n"+message.items.map(i=>i.country+" — "+i.dish).join("\n")+"\nhttps://niliskitchen.com/admin.html"}),
+      onError:message=>console.warn("AI production:",message)
+    });
+  }
+
 }
 
 

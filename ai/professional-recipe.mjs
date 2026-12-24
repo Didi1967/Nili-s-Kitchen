@@ -1,0 +1,6 @@
+export const HEADERS=Object.freeze(["Geçici ID","Recipe ID","Orijinal Ad","Türkçe Ad","Türkçe Açıklama","Tür","Ana Ülke","İlişkili Ülke/Bölge","Bölge","Mutfak","Porsiyon","Hazırlık Süresi","Pasif Süre","Pişirme Süresi","Sıcaklık","Zorluk","Alerjenler","Malzemeler","Tarif Adımları","Pişme/Kıvam Kontrolü","Püf Noktası","Servis Önerisi","Saklama Önerisi","Alternatif Malzemeler","Kültür/Köken","Doğrulama Kaynağı","Doğrulama Durumu","Kart Kısa Açıklama","Karta Seçilmiş Malzemeler","Kart Adımları","E-Kitap Giriş","Fotoğraf","E-Kitap Görsel URL","Fotoğraf Alt Metni","Etiketler","SEO Başlık","SEO Açıklama","Editoryal Durum","Editör Kararı","Editör Notu","Yayına Açık","Kaynak URL","System Key"]);
+export function professionalRow(fields){
+ const required=["Orijinal Ad","Türkçe Ad","Türkçe Açıklama","Tür","Ana Ülke","Porsiyon","Hazırlık Süresi","Pişirme Süresi","Malzemeler","Tarif Adımları"];
+ for(const k of required)if(typeof fields[k]!=="string"||!fields[k].trim())throw Error("Missing professional field: "+k);
+ return HEADERS.map(k=>{if(k==="Yayına Açık")return "Hayır";if(["Recipe ID","System Key"].includes(k))return "";const v=fields[k]??"";if(typeof v!=="string")throw Error("Invalid field: "+k);return v;});
+}
