@@ -33,3 +33,15 @@ test("production integration completes two approvals, photo, workbook and protec
  await studio.approveVideo(id);const rows=readApproved();assert.equal(rows.length,1);assert.equal(rows[0].publishEnabled,true);assert.equal(rows[0].importRecipeId,"NK0001");assert.ok(fs.existsSync(path.join(mediaDir,"ai-production-"+id+".jpg")));
  await assert.rejects(studio.approveVideo(id));assert.equal(readApproved().length,1);
 });
+
+import {productionErrorCode,mountProductionRoutes} from "./production-routes.mjs";
+test("production failure reports safe diagnostic without leaking provider contents",async()=>{
+ assert.equal(productionErrorCode(Error("Not enough unique dishes")),"INSUFFICIENT_NEW_DISHES");
+ assert.equal(productionErrorCode(Object.assign(Error("secret-provider-response"),{status:429})),"PROVIDER_HTTP_429");
+ const routes=new Map(),messages=[];
+ const cancel=mountProductionRoutes({get:(p,h)=>routes.set(p,h),post:(p,h)=>routes.set(p,h)},{studio:{propose:async()=>{throw Object.assign(Error("secret-provider-response"),{status:429})}},onError:s=>messages.push(s)});
+ let output,code;const res={setHeader(){},status(v){code=v;return this},json(v){output=v}};
+ await routes.get("/admin/ai/production/propose")({},res);cancel();
+ assert.equal(code,409);assert.equal(output.code,"PROVIDER_HTTP_429");
+ assert.equal(JSON.stringify({output,messages}).includes("secret-provider-response"),false);
+});
