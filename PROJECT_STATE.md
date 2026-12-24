@@ -1,0 +1,24 @@
+# Nili’s Kitchen — Project state
+
+## Branch and scope
+
+- PR #4: ModelArk Seedance + controlled ChatGPT recipe drafts (manual Studio).
+- PR #5: feature/automatic-production-studio, stacked on PR #4. No changes to main or production from this development session.
+- Backend feature flag: NILI_AI_ENABLED=true plus NILI_PRODUCTION_ENABLED=true. Existing manual routes unchanged.
+- Set NILI_AI_IMAGE_MODEL explicitly for automatic photo generation; if missing or generation fails, administrator must upload a photo before publication. No secrets in Git.
+
+## Workflow
+
+- Daily 08:00 Asia/Almaty: propose nine unique dishes from nine countries; email registered admin with the list and Admin link. No video before first approval.
+- Up to seven Seedance approvals/submission attempts per local day in the automatic queue. Other two stay proposed; Gemini deferred. Manual Studio queue remains independent.
+- Generate Turkish professional recipe fields, English social copy, five hashtags, photo and 4500–4800-character video prompt. Human review required for brand accuracy, culinary accuracy and media quality. Provider video links may expire; no durable video archival in this release.
+- Poll video queue; notify admin when ready. Second approval publishes only after photo exists and repeat duplicate check passes. Protected existing recipe writer assigns next NK ID; workbook exported using existing application export functionality; generated daily workbook has 43 ordered columns, intentionally publication-disabled.
+- Duplicate guard reads current master workbook (Tarifler, Yeni Tarif Yükleme, Sisteme Aktarım, Harici Tarif Arşivi) and live approved, pending, and catalog JSON. Missing or invalid sources block activity. Exact normalized aliases checked; semantic variants still need editor review.
+- SMTP failures do not publish or start paid tasks; notifications retry after 30 min. Interrupted/ambiguous generation or publication needs manual reconciliation. Single PM2 process assumed.
+
+## Verification
+
+- User workbook read-only: 15 tabs; 43 new recipe headers; 1568 master rows, 7 new recipe rows, 1568 transfer rows, 393 archive rows (3536 source entries, not distinct dishes).
+- Local Node tests: 15 passing including mocked end-to-end production, duplicate guards, notification dedup, missing photo, two approvals and seven limit. Server and Admin JS syntax checked.
+- Real provider, current live data and SMTP delivery must be verified in a controlled deployment. No paid provider call or remote writes performed.
+- Deployment requires current Contabo server.js strict anchored patch (never overwrite divergent live file), backup, syntax/tests, and rollback plan; Bluehost Admin HTML separately compare against current live file. PR stack not merged. Enable feature only after validating prerequisites.
