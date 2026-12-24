@@ -2,7 +2,8 @@
 """Guarded upgrade of an existing Nili bridge. Default PRECHECK only."""
 import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, tempfile, time, urllib.request, urllib.error
 
-LIVE=pathlib.Path("/var/www/niliskitchen")
+LIVE=pathlib.Path("/opt/projects/niliskitchen")
+LIVE_ALIAS=pathlib.Path("/var/www/niliskitchen")
 PROC="niliskitchen-api"
 REPO="Didi1967/Nili-s-Kitchen"
 OLD={
@@ -66,6 +67,8 @@ def safe_path(p):
  for q in [p,*p.parents]:
   if q.is_symlink():raise RuntimeError("Unexpected symlink in candidate or live path")
 def live_base():
+ if LIVE_ALIAS.resolve(strict=True)!=LIVE:raise RuntimeError("Live alias no longer points to verified project directory")
+ safe_path(LIVE)
  for name,expected in OLD.items():
   p=LIVE/name;safe_path(p)
   if expected is None:
