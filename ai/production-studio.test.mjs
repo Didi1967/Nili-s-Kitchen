@@ -285,3 +285,23 @@ test("twelve selected dishes can all use Seedance without fixed package or provi
  for(const i of batch.items){await studio.attachPhoto(i.id,Buffer.from("photo"));await studio.approveDish(i.id);}
  await studio.tick();await studio.tick();assert.equal(counts().submissions,12);assert.equal(counts().published,0);
 });
+
+test("published and rejected meals disappear from Admin after 24 hours without deleting publication or pending meals",async t=>{
+ let now=new Date("2026-12-24T03:00:00Z");const {studio,counts}=fixture(t,{clock:()=>now});
+ const b=await studio.propose(),[approved,rejected,pending]=b.items;
+ await studio.approveDish(approved.id);await studio.tick();await studio.tick();await studio.approveVideo(approved.id);await studio.reject(rejected.id);
+ const read=()=>studio.adminList().batches.flatMap(x=>x.items);
+ assert.equal(read().find(i=>i.id===approved.id).archiveAt,"2026-12-25T03:00:00.000Z");
+ now=new Date("2026-12-25T02:59:59Z");assert(read().some(i=>i.id===approved.id));
+ now=new Date("2026-12-25T03:00:00Z");assert(!read().some(i=>i.id===approved.id||i.id===rejected.id));assert(read().some(i=>i.id===pending.id));assert(!studio.progress(true).items.some(i=>i.id===approved.id));assert(studio.list().batches[0].items.some(i=>i.id===approved.id&&i.state==="published"));assert.equal(counts().published,1);
+});
+test("legacy published missing MP4 can be archived from original URL without generation or republishing; failed download allows original upload",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-legacy-published-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json"),id="legacy",id2="legacy2";fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-24",items:[id,id2].map(id=>({id,state:"published",approvedAt:"2026-12-24T02:00:00Z",videoProvider:"seedance",videoUrl:"https://example.com/"+id,publication:{recipeId:id}}))}]}));
+ const saved=new Set();let download=0,uploads=0;
+ const {studio,counts}=fixture(t,{file,archiveDownload:async url=>{download++;if(url.endsWith(id2))throw Error("Expired");return Buffer.from("old");},videoMedia:{status:id=>({video:saved.has(id),cover:saved.has(id)}),store:async(id,bytes)=>{assert(Buffer.isBuffer(bytes));saved.add(id);uploads++;},videoPath:id=>id+".mp4",coverPath:id=>id+".jpg"}});
+ assert.equal(studio.adminList().batches[0].items[0].mediaAvailable,false);
+ assert.equal((await studio.archiveVideo(id)).localVideo,true);assert.equal(studio.localVideoFile(id,true),id+".jpg");await studio.archiveVideo(id);assert.equal(download,1);
+ await assert.rejects(studio.archiveVideo(id2),/Video archive required/);await studio.attachVideo(id2,Buffer.from("original"));
+ assert.equal(studio.list().batches[0].items[1].state,"published");assert.deepEqual(studio.list().batches[0].items[1].publication,{recipeId:id2});assert.equal(uploads,2);assert.deepEqual(counts(),{submissions:0,published:0});
+});

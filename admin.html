@@ -3338,7 +3338,7 @@ async function load(){
  const finished=[];let activeCount=0;
  for(const batch of [...data.batches].reverse()){
   const active=batch.items.filter(i=>!["published","rejected","video_approved"].includes(i.state));
-  finished.push(...batch.items.filter(i=>["published","rejected","video_approved"].includes(i.state)).map(i=>({...i,date:batch.date})));
+  finished.push(...batch.items.filter(i=>["published","video_approved"].includes(i.state)&&(!i.archiveAt||Date.parse(i.archiveAt)>Date.now())).map(i=>({...i,date:batch.date})));
   activeCount+=active.length;if(!active.length)continue;
   const box=node("section");box.style.margin="18px 0";
   box.append(node("h3",batch.date+" — "+active.length+" aktif yemek"));
@@ -3436,12 +3436,25 @@ async function load(){
  }
  if(!activeCount)root.append(node("p","İşlem bekleyen yemek yok."));
  if(finished.length){
-  const archive=node("details");archive.append(node("summary","Tamamlanan ve reddedilen yemekler ("+finished.length+")"));
-  for(const i of finished){const row=node("div");row.style.cssText="display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:8px 0;border-bottom:1px solid #ddd";row.append(node("span",i.date+" · "+i.country+" — "+i.dish+" · "+labels[i.state]));
-   if(i.localVideo&&!i.videoCancelled&&i.state!=="rejected"){for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı","jpg"]])row.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
-   archive.append(row);
-  }root.append(archive);
+  const recent=node("section");recent.dataset.recentCompleted="";recent.append(node("h3","Son 24 saatte tamamlananlar"));
+  for(const i of finished){const row=node("article");row.dataset.completedMeal="";if(i.archiveAt)row.dataset.archiveAt=i.archiveAt;row.style.cssText="padding:10px 0;border-bottom:1px solid #ddd";
+   row.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]));
+   const feedback=node("p");feedback.dataset.actionFeedback="";feedback.setAttribute("aria-live","polite");
+   if(!i.videoCancelled){
+    const actions=node("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+    let archived=Boolean(i.localVideo&&i.mediaAvailable);
+    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı indir","jpg"]]){
+     actions.append(button(label,async()=>{
+      if(!archived){try{await req("/"+encodeURIComponent(i.id)+"/archive-video",{method:"POST"});archived=true;}catch(e){throw Error(e.message.includes("arşivleme")?"Mevcut video arşivlenemedi. Orijinal MP4 elinizdeyse aşağıdan yükleyin; yeni üretim başlatılmadı.":e.message);}}
+      const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.dish.replace(/[^\p{L}\p{N}._ -]/gu,"_")+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
+     }));
+    }row.append(actions);
+    if(!archived){const fallback=node("details");fallback.append(node("summary","Eksik eski MP4'ü arşivle"));const file=node("input");file.type="file";file.accept="video/mp4,.mp4";fallback.append(node("p","İndirme mevcut videoyu kurtaramazsa yalnızca orijinal MP4'ü yükleyin."),file,button("MP4 arşivle",async()=>{if(!file.files[0])throw Error("Orijinal MP4 dosyasını seçin.");const f=new FormData();f.append("video",file.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));row.append(fallback);}
+   }else row.append(node("p","Sadece tarif yayınlandı; video iptal edildi."));
+   row.append(feedback);recent.append(row);
+  }root.append(recent);
  }
+
 }
 el("tabAi").addEventListener("click",()=>run(load));
 el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
@@ -3505,7 +3518,7 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
  }
  await load();status.textContent=result.items.length+" yemek ve fotoğraf hazır. Onayınızı bekliyor.";
 });
-setInterval(()=>{if(el("panelAi").classList.contains("active"))refreshProgress();},12000);
+setInterval(()=>{if(!el("panelAi").classList.contains("active"))return;for(const row of root.querySelectorAll("[data-archive-at]"))if(Date.parse(row.dataset.archiveAt)<=Date.now())row.remove();const recent=root.querySelector("[data-recent-completed]");if(recent&&!recent.querySelector("[data-completed-meal]"))recent.remove();refreshProgress();},12000);
 setInterval(()=>{if(el("panelAi").classList.contains("active")&&!interactionInProgress())run(load);},60000);
 
 })();

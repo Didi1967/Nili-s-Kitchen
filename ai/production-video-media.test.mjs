@@ -12,6 +12,7 @@ test("silent fixture 8s vertical MP4 and its actual closing frame are stored ato
  const media=createProductionVideoMedia(path.join(dir,"saved"));const id="12345678-1234-1234-1234-123456789abc";
  assert.deepEqual(await media.store(id,fs.readFileSync(src)),{duration:8,ratio:"9:16"});
  assert.deepEqual(fs.readFileSync(media.videoPath(id)),fs.readFileSync(src));assert.ok(fs.statSync(media.coverPath(id)).size>0);
+ assert.deepEqual(media.status(id),{video:true,cover:true});const firstCover=fs.readFileSync(media.coverPath(id));fs.unlinkSync(media.coverPath(id));assert.deepEqual(media.status(id),{video:true,cover:false});await media.recoverCover(id);assert.deepEqual(fs.readFileSync(media.videoPath(id)),fs.readFileSync(src));assert.deepEqual(fs.readFileSync(media.coverPath(id)),firstCover);
  await assert.rejects(media.store(id,fs.readFileSync(src)),/already stored/);
  await assert.rejects(media.store("12345678-1234-1234-1234-123456789abd",Buffer.from("bogus")),/Invalid MP4/);
  const wrong=path.join(dir,"wrong.mp4");execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","color=c=red:s=360x640:r=24","-t","5","-an","-c:v","libx264","-pix_fmt","yuv420p",wrong]);

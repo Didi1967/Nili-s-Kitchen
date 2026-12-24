@@ -6,6 +6,27 @@ import {promisify} from "node:util";
 const exec=promisify(execFile);
 export function createProductionVideoMedia(directory,{probe=exec,extract=exec}={}){
  function mediaPath(id,ext){if(!/^[0-9a-f-]{36}$/.test(id))throw Error("Invalid video identity");return path.join(directory,id+"."+ext);}
+ function regularFile(p){try{const st=fs.lstatSync(p);return st.isFile()&&st.size>0;}catch{return false;}}
+ function status(id){return {video:regularFile(mediaPath(id,"mp4")),cover:regularFile(mediaPath(id,"jpg"))};}
+ async function validateAndExtract(source,frame){
+  const result=await probe("ffprobe",["-v","error","-protocol_whitelist","file","-show_format","-show_streams","-of","json",source],{timeout:15000,maxBuffer:262144});
+  const json=JSON.parse(result.stdout),duration=Number(json.format?.duration),video=json.streams?.find(s=>s.codec_type==="video");
+  // Full stream metadata is supported by older FFprobe versions too.
+  // Rotation can be encoded as a legacy tag or display-matrix side data.
+  const rotations=[video?.tags?.rotate,video?.rotation,...(video?.side_data_list??[]).map(s=>s.rotation)].filter(v=>v!==undefined&&v!==null);
+  if(!video||!Number.isFinite(video.width)||!Number.isFinite(video.height)||!Number.isFinite(duration)||Math.abs(duration-8)>0.12||video.width<360||video.height<640||Math.abs(video.width/video.height-9/16)>0.005||rotations.some(v=>!Number.isFinite(Number(v))||Number(v)%360!==0))throw Error("Video must be 8 seconds and 9:16");
+  await extract("ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file","-ss","7.85","-i",source,"-frames:v","1","-q:v","2",frame],{timeout:15000,maxBuffer:32768});
+  if(!fs.statSync(frame).size)throw Error("Missing final frame");
+ }
+ async function recoverCover(id){
+  const source=mediaPath(id,"mp4"),cover=mediaPath(id,"jpg");
+  if(!regularFile(source))throw Error("Video archive required");
+  if(regularFile(cover))return;
+  if(fs.existsSync(cover))throw Error("Video archive required");
+  const frame=cover+"."+randomUUID()+".jpg";
+  try{await validateAndExtract(source,frame);fs.chmodSync(frame,0o600);fs.linkSync(frame,cover);}
+  finally{fs.rmSync(frame,{force:true});}
+ }
  async function store(id,bytes){
   if(!Buffer.isBuffer(bytes)||bytes.length<12||bytes.length>40*1024*1024||bytes.subarray(4,8).toString("ascii")!=="ftyp")throw Error("Invalid MP4");
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
@@ -15,14 +36,7 @@ export function createProductionVideoMedia(directory,{probe=exec,extract=exec}={
   let videoCreated=false,coverCreated=false;
   try{
    fs.writeFileSync(temp,bytes,{mode:0o600,flag:"wx"});
-   const result=await probe("ffprobe",["-v","error","-protocol_whitelist","file","-show_format","-show_streams","-of","json",temp],{timeout:15000,maxBuffer:262144});
-   const json=JSON.parse(result.stdout),duration=Number(json.format?.duration),video=json.streams?.find(s=>s.codec_type==="video");
-   // Full stream metadata is supported by older FFprobe versions too.
-   // Rotation can be encoded as a legacy tag or display-matrix side data.
-   const rotations=[video?.tags?.rotate,video?.rotation,...(video?.side_data_list??[]).map(s=>s.rotation)].filter(v=>v!==undefined&&v!==null);
-   if(!video||!Number.isFinite(video.width)||!Number.isFinite(video.height)||!Number.isFinite(duration)||Math.abs(duration-8)>0.12||video.width<360||video.height<640||Math.abs(video.width/video.height-9/16)>0.005||rotations.some(v=>!Number.isFinite(Number(v))||Number(v)%360!==0))throw Error("Video must be 8 seconds and 9:16");
-   await extract("ffmpeg",["-nostdin","-v","error","-protocol_whitelist","file","-ss","7.85","-i",temp,"-frames:v","1","-q:v","2",frame],{timeout:15000,maxBuffer:32768});
-   if(!fs.statSync(frame).size)throw Error("Missing final frame");
+   await validateAndExtract(temp,frame);
    fs.chmodSync(frame,0o600);fs.linkSync(temp,target);videoCreated=true;fs.linkSync(frame,cover);coverCreated=true;
   }catch(error){if(videoCreated)fs.rmSync(target,{force:true});if(coverCreated)fs.rmSync(cover,{force:true});throw error;}
   finally{fs.rmSync(temp,{force:true});fs.rmSync(frame,{force:true});}
@@ -38,5 +52,5 @@ export function createProductionVideoMedia(directory,{probe=exec,extract=exec}={
   try{for(const a of files){const b=path.join(target,path.basename(a));fs.renameSync(a,b);moved.push([a,b]);}}catch(e){rollback();throw e;}
   return {id:archiveId,rollback};
  }
- return {store,retire,videoPath:id=>mediaPath(id,"mp4"),coverPath:id=>mediaPath(id,"jpg")};
+ return {store,retire,status,recoverCover,videoPath:id=>mediaPath(id,"mp4"),coverPath:id=>mediaPath(id,"jpg")};
 }
