@@ -3311,14 +3311,14 @@ async function refreshProgress(){if(progressBusy||busy||!latestData)return;progr
 const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Seedance üretiyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
-function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn);return b}
+function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn,b);return b}
 async function req(suffix="",options={}){
  const r=await adminFetch(base+suffix,options);
  if(!r.ok){let code="";try{code=(await r.json()).code||""}catch{}if(code==="VIDEO_ARCHIVE_REQUIRED")throw Error("Otomatik arşivleme tamamlanamadı. Videoyu indirip MP4 arşivle düğmesiyle yükleyin; tarif henüz yayınlanmadı.");throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+(code?" / "+code:"")+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");}
  return r;
 }
 async function act(id,action,body){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});await load()}
-async function run(fn){if(busy)return;busy=true;try{await fn()}catch(e){status.textContent=e.message}finally{busy=false}}
+async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.closest("article")?.querySelector("[data-action-feedback]");if(feedback)feedback.textContent="İşlem sürüyor…";try{await fn();if(feedback?.isConnected)feedback.textContent=""}catch(e){status.textContent=e.message;if(feedback?.isConnected)feedback.textContent=e.message}finally{busy=false}}
 async function load(){
  const data=await (await req()).json();latestData=data;const progress=await (await req("/progress")).json();const progressById=new Map(progress.items.map(x=>[x.id,x]));
  const chat=Boolean(data.chatMode),bridge=data.bridge;
@@ -3365,6 +3365,15 @@ async function load(){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
    card.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]||i.state));const progressRow=node("p",progressById.has(i.id)?progressText(progressById.get(i.id)):"");progressRow.dataset.jobProgress=i.id;progressRow.style.cssText="color:#31554a;font-weight:600";card.append(progressRow);
    if(i.problem)card.append(node("p",i.problem));if(i.recipeCancelled)card.append(node("p","Tarif iptal — video yalnız Instagram için."));if(i.videoCancelled)card.append(node("p","Video iptal."));
+   // Every card has one fixed action area and one fixed secondary menu.
+   const toolbar=node("div");toolbar.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0";
+   const main=node("div");main.dataset.primaryAction="";main.style.cssText="display:flex;align-items:center;gap:8px;flex-wrap:wrap";
+   const menu=node("details");menu.style.cssText="border:1px solid #c8c7bc;border-radius:8px;padding:8px 12px;min-width:150px";
+   const summary=node("summary","Diğer işlemler");summary.style.cssText="cursor:pointer;font-weight:600";
+   const secondary=node("div");secondary.dataset.secondaryActions="";secondary.style.cssText="display:flex;flex-direction:column;align-items:stretch;gap:8px;padding-top:10px;max-width:min(340px,80vw)";
+   menu.append(summary,secondary);toolbar.append(main,menu);card.append(toolbar);
+   const feedback=node("p");feedback.dataset.actionFeedback="";feedback.setAttribute("aria-live","polite");feedback.style.cssText="color:#31554a;font-weight:600";card.append(feedback);
+
    if(i.preview){
     card.append(node("p",i.preview.description));
     for(const [label,value] of [["Ana malzemeler",i.preview.ingredients],["Yöresel özellik",i.preview.regionalNote]]){const p=node("p");p.append(node("strong",label+": "),node("span",value));card.append(p);}
@@ -3380,23 +3389,32 @@ async function load(){
      const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
      card.append(input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
     }
-    card.append(button("Seedance ile onayla",async()=>{if(confirm(chat?"Seedance video üretimine izin veriyor musunuz?":"Ücretli tarif ve Seedance üretimine izin veriyor musunuz?"))await act(i.id,"approve-dish")},remaining===0||!i.preview||!photoVisible||(chat&&!i.chatPackage)));if(chat)card.append(button("Gemini Plus ile hazırla",async()=>{if(confirm("Gemini web aboneliğinden manuel üretim seçilsin mi? Ayrı API çağrısı yapılmaz."))await act(i.id,"approve-gemini")},geminiRemaining===0||!photoVisible||!i.chatPackage));
-    if(!remaining)card.append(node("p","Bu pakette 7 Seedance yemeği seçildi; mevcut yemekler yeniden üretilebilir."));
+    const provider=node("select");provider.setAttribute("aria-label","Video sağlayıcısı");
+    const seed=node("option","Seedance");seed.value="seedance";seed.disabled=remaining===0;provider.append(seed);
+    if(chat){const gem=node("option","Gemini Plus");gem.value="gemini";gem.disabled=geminiRemaining===0;provider.append(gem);}
+    if(remaining===0&&chat&&geminiRemaining>0)provider.value="gemini";
+    const ready=Boolean(i.preview&&photoVisible&&(!chat||i.chatPackage));
+    main.append(provider,button("Üretimi başlat",async()=>{
+     if(provider.value==="gemini"){if(geminiRemaining>0&&confirm("Gemini Plus web üretimi hazırlansın mı? Ayrı API çağrısı yapılmaz."))await act(i.id,"approve-gemini");}
+     else if(remaining>0&&confirm("Ücretli Seedance üretimi başlatılsın mı?"))await act(i.id,"approve-dish");
+    },!ready||remaining===0&&(!chat||geminiRemaining===0)));
+
    }
    if(["proposed","review","attention","gemini"].includes(i.state)&&i.chatPackage&&!i.videoCancelled){
-    const details=node("details");details.append(node("summary","Master video promptu ("+(i.videoPrompt?.length||0)+" karakter)"));const prompt=node("textarea");prompt.value=i.videoPrompt||"";prompt.maxLength=4999;prompt.rows=10;prompt.style.width="100%";details.append(prompt,button("Düzeltilmiş promptu kaydet",()=>act(i.id,"prompt",{prompt:prompt.value})));card.append(details);
+    const details=node("details");details.append(node("summary","Master video promptu ("+(i.videoPrompt?.length||0)+" karakter)"));const prompt=node("textarea");prompt.value=i.videoPrompt||"";prompt.maxLength=4999;prompt.rows=10;prompt.style.width="100%";details.append(prompt,button("Düzeltilmiş promptu kaydet",()=>act(i.id,"prompt",{prompt:prompt.value})));secondary.append(details);
    }
-   if(i.state==="review"&&!i.localVideo&&!i.videoCancelled){const input=node("input");input.type="file";input.accept="video/mp4,.mp4";card.append(node("p","Onay sırasında Seedance MP4 ve kapak otomatik arşivlenir. Gerekirse MP4 dosyasını burada manuel arşivleyin."),input,button("MP4 arşivle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
-   if(i.state==="gemini"){const prompt=i.videoPrompt;card.append(button("Promptu kopyala",async()=>{if(navigator.clipboard)await navigator.clipboard.writeText(prompt);else window.prompt("Promptu kopyala",prompt)}),button("Orijinal logoyu indir",async()=>{const r=await req("/logo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download="Nili-Kitchen-AI.webp";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}),button("Yemek fotoğrafını indir",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+".jpg";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));const link=node("a","Gemini’yi aç");link.href="https://gemini.google.com/";link.target="_blank";link.rel="noopener noreferrer";card.append(link,node("p","Gemini Plus hesabında Video Oluştur seçin. Logo (Image 1) ve yemek fotoğrafını (Image 2) yükleyin, promptu yapıştırın; 9:16 ve 8 saniye seçin. Son MP4’ü buraya yükleyin. Google kotası Gemini ekranında görünür; ayrıca API ücreti yok."));const input=node("input");input.type="file";input.accept="video/mp4,.mp4";card.append(input,button("Gemini MP4 yükle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
-   if(["review","attention"].includes(i.state)&&i.approvedAt&&!i.videoCancelled&&!i.publication){
-    const gemini=i.videoProvider==="gemini";
-    const retry=button(gemini?"Gemini Plus ile yeniden hazırla":"Düzeltme sonrası Seedance’i yeniden üret",async()=>{if(confirm(gemini?"Önceki arşiv korunarak Gemini için yeni deneme hazırlansın mı?":"Yeni ücretli Seedance denemesi başlatılsın mı? Önceki arşiv korunur."))await act(i.id,gemini?"retry-gemini":"retry-video")},!progressById.get(i.id)?.retryAllowed);retry.dataset.jobRetry=i.id;card.append(retry);
-   }
-   if(["proposed","approved","review","attention","gemini","video","recipe_review"].includes(i.state)&&!i.publication&&i.chatPackage){
-    if(!i.recipeCancelled&&!i.videoCancelled)card.append(button("Sadece tarifi iptal et",async()=>{if(confirm("Tarif iptal edilir, video Instagram için korunur."))await act(i.id,"cancel-part",{part:"recipe"})}),button("Sadece videoyu iptal et",async()=>{if(confirm("Video iptal edilir; tarif ayrı onaya geçer. Gönderilmiş ücretli iş durdurulamaz."))await act(i.id,"cancel-part",{part:"video"})}));
-    card.append(button("Yemeğin tamamını iptal et",async()=>{if(confirm("Yemeği, tarifi ve videoyu iptal et?"))await act(i.id,"cancel-part",{part:"all"})}));
-   }
-   if(i.localVideo&&!i.videoCancelled){card.append(button("Arşivdeki videoyu izle",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/video-file");const u=URL.createObjectURL(await r.blob());photoUrls.push(u);const video=node("video");video.src=u;video.controls=true;video.style.cssText="max-width:100%;max-height:420px;display:block";card.append(video);await video.play().catch(()=>{});}));for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapak görseli indir","jpg"]])card.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
+   if(i.state==="review"&&!i.localVideo&&!i.videoCancelled){const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(node("p","Gerekirse MP4 dosyasını manuel arşivleyin."),input,button("MP4 arşivle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
+   if(i.state==="gemini"){const prompt=i.videoPrompt;secondary.append(button("Promptu kopyala",async()=>{if(navigator.clipboard)await navigator.clipboard.writeText(prompt);else window.prompt("Promptu kopyala",prompt)}),button("Orijinal logoyu indir",async()=>{const r=await req("/logo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download="Nili-Kitchen-AI.webp";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}),button("Yemek fotoğrafını indir",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+".jpg";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));const link=node("a","Gemini’yi aç");link.href="https://gemini.google.com/";link.target="_blank";link.rel="noopener noreferrer";main.append(link);link.style.cssText="display:inline-block;padding:8px 12px;border-radius:8px;background:#31554a;color:white;text-decoration:none";secondary.append(node("p","Gemini Plus: logo ve yemek fotoğrafını ekleyin, promptu yapıştırın; 8 sn / 9:16. MP4’ü buradan yükleyin."));const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(input,button("Gemini MP4 yükle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
+   const gemini=i.videoProvider==="gemini";
+   const retry=button("Yeniden üret",async()=>{if(confirm(gemini?"Önceki arşiv korunarak Gemini için yeni deneme hazırlansın mı?":"Yeni ücretli Seedance denemesi başlatılsın mı? Önceki arşiv korunur."))await act(i.id,gemini?"retry-gemini":"retry-video")},!progressById.get(i.id)?.retryAllowed);
+   retry.dataset.jobRetry=i.id;secondary.append(retry);
+   const canCancel=["proposed","approved","review","attention","gemini","video","recipe_review"].includes(i.state)&&!i.publication&&i.chatPackage;
+   const paidActive=["submitting","submitted","running","uncertain"].includes(progressById.get(i.id)?.jobState);
+   secondary.append(
+    button("Sadece tarifi iptal et",async()=>{if(confirm("Tarif iptal edilir, video Instagram için korunur."))await act(i.id,"cancel-part",{part:"recipe"})},!canCancel||i.recipeCancelled||i.videoCancelled),
+    button("Sadece videoyu iptal et",async()=>{if(confirm("Video iptal edilir; tarif ayrı onaya geçer. Gönderilmiş ücretli iş durdurulamaz."))await act(i.id,"cancel-part",{part:"video"})},!canCancel||i.recipeCancelled||i.videoCancelled||paidActive),
+    button("Yemeğin tamamını iptal et",async()=>{if(confirm("Yemeği, tarifi ve videoyu iptal et?"))await act(i.id,"cancel-part",{part:"all"})},!canCancel||paidActive));
+   if(i.localVideo&&!i.videoCancelled){secondary.append(button("Arşivdeki videoyu izle",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/video-file");const u=URL.createObjectURL(await r.blob());photoUrls.push(u);const video=node("video");video.src=u;video.controls=true;video.style.cssText="max-width:100%;max-height:420px;display:block";card.append(video);await video.play().catch(()=>{});}));for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapak görseli indir","jpg"]])secondary.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
    if(["review","recipe_review"].includes(i.state)){
     try{const u=new URL(i.videoUrl);if(u.protocol==="https:"){
      const link=node("a","Videoyu izle");link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";card.append(link);
@@ -3410,8 +3428,10 @@ async function load(){
      const input=node("input");input.type="file";input.accept="image/jpeg,image/png,image/webp";
      card.append(node("p","Fotoğraf eksik; yayın için yükleyin."),input,button("Fotoğraf yükle",async()=>{if(!input.files[0])throw Error("Fotoğraf seçin");const f=new FormData();f.append("photo",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:f});await load()}));
     }
-    card.append(button(i.recipeCancelled?"Instagram videosunu onayla":i.videoCancelled?"Sadece tarifi onayla ve yayınla":"Videoyu ve tarifi onayla, yayınla",async()=>{if(confirm(i.recipeCancelled?"Video Instagram için onaylansın mı? Siteye tarif yayınlanmaz.":"İnceleme tamamlandı mı? Tarif sitede yayınlanacak."))await act(i.id,"approve-video")},!i.photoReady&&!i.recipeCancelled));
+    main.append(button(i.recipeCancelled?"Instagram videosunu onayla":i.videoCancelled?"Tarifi onayla ve yayınla":"Onayla ve yayınla",async()=>{if(confirm(i.recipeCancelled?"Video Instagram için onaylansın mı? Siteye tarif yayınlanmaz.":"İnceleme tamamlandı mı? Tarif sitede yayınlanacak."))await act(i.id,"approve-video")},!i.photoReady&&!i.recipeCancelled));
    }
+   if(!main.children.length)main.append(button(labels[i.state]||i.state,()=>{},true));
+   for(const action of main.querySelectorAll("button"))action.style.cssText="padding:8px 12px;border:1px solid #31554a;border-radius:8px;background:"+(action.disabled?"#dedfd9":"#31554a")+";color:"+(action.disabled?"#50554e":"white")+";font-weight:600";
    if(i.draft){
     const details=node("details");details.append(node("summary","Tarif, Excel alanları ve sosyal medya metni"));
     for(const [k,v] of Object.entries(i.draft)){const p=node("p");p.append(node("strong",k+": "),node("span",Array.isArray(v)?v.join(" "):String(v)));details.append(p)}card.append(details);
