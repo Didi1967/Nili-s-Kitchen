@@ -1,0 +1,47 @@
+import fs from "node:fs";
+import path from "node:path";
+import {createVideoQueue} from "./video-queue.mjs";
+import {createProductionStudio} from "./production-studio.mjs";
+import {createProductionEditor} from "./production-editor.mjs";
+import {createProductionContent} from "./production-content.mjs";
+import {createCatalogGuard} from "./production-catalog.mjs";
+import {HEADERS,professionalRow} from "./professional-recipe.mjs";
+
+export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId}){
+ const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
+ const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
+ const queue=createVideoQueue({file:path.join(privateDir,"production-video-queue.json"),provider});
+ const editor=createProductionEditor({client,model,history:guard.history});
+ const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
+  selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,
+  generatePhoto:content.generatePhoto,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  publish(item){
+   // All reads/duplicate check and writes are synchronous in the single PM2 process.
+   const approved=readApproved();
+   if(guard.checkDuplicate(item)!==false)throw Error("Duplicate recipe");
+   const id="ai-production-"+item.id;
+   if(approved.some(r=>r.id===id))throw Error("Already published");
+   const privatePhoto=content.photoPath(item.id);
+   if(!fs.existsSync(privatePhoto))throw Error("Missing approved photo");
+   const filename=id+".jpg",target=path.join(mediaDir,filename);
+   const mediaUrl="/recipe-import-images/"+filename;
+   const row=professionalRow({...item.draft,"Geçici ID":item.id,"Fotoğraf":mediaUrl,"E-Kitap Görsel URL":mediaUrl,"Editör Kararı":"Onaylandı","Editoryal Durum":"Onaylandı"});
+   const recipe=buildRecipe(row,HEADERS);
+   if(!recipe||!recipe.mediaUrl||!recipe.title)throw Error("Import validation failed");
+   fs.copyFileSync(privatePhoto,target,fs.constants.COPYFILE_EXCL);
+   const published={...recipe,id,systemKey:id,importRecipeId:nextRecipeId(approved),status:"approved",publishEnabled:true,approvedAt:new Date().toISOString(),source:"nili_creator",productionId:item.id,socialTitle:item.draft.socialTitle,socialDescription:item.draft.socialDescription,socialHashtags:item.draft.hashtags};
+   // Never automatically roll back an ambiguous write: reconciliation is manual.
+   writeApproved([...approved,published]);
+   return {recipeId:published.importRecipeId,id};
+  }
+ });
+ function exportBatch(date){
+  const batch=studio.list().batches.find(b=>b.date===date);
+  if(!batch)throw Error("Batch not found");
+  const rows=batch.items.filter(i=>i.draft).map(i=>professionalRow({...i.draft,"Geçici ID":i.id,...(i.publication?{"Fotoğraf":"/recipe-import-images/ai-production-"+i.id+".jpg"}:{})}));
+  const workbook=xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(workbook,xlsx.utils.aoa_to_sheet([["Nili’s Kitchen"],["Yeni Tarif Yükleme"],HEADERS,...rows]),"Yeni Tarif Yükleme");
+  return xlsx.write(workbook,{bookType:"xlsx",type:"buffer"});
+ }
+ return {studio,exportBatch};
+}
