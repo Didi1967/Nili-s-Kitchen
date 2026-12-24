@@ -5,6 +5,7 @@ import {randomUUID} from "node:crypto";
 export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,publish,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
+ for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}}
  function save(){fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});const tmp=file+"."+randomUUID();fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:"wx"});fs.renameSync(tmp,file);}
  const key=s=>s.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
  const day=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).format(clock());
@@ -22,11 +23,11 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  await duplicate(c);names.add(n);countries.add(k);items.push({id:randomUUID(),dish:c.dish,country:c.country,state:"proposed"});}
  const batch={date,items};data.batches.push(batch);save();return structuredClone(batch);
  }),
- approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed")throw Error("Not proposed");const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>!["proposed","rejected"].includes(x.state)).length>=7)throw Error("Seven video limit");await duplicate(i);i.state="approved";save();return structuredClone(i);}),
+ approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed")throw Error("Not proposed");const b=data.batches.find(b=>b.items.includes(i));if(b.items.filter(x=>x.approvedAt||!["proposed","rejected"].includes(x.state)).length>=7)throw Error("Seven video limit");await duplicate(i);i.approvedAt=clock().toISOString();i.state="approved";save();return structuredClone(i);}),
  reject:id=>locked(async()=>{const i=find(id);if(!["proposed","review"].includes(i.state))throw Error("Cannot reject");i.state="rejected";save();}),
  tick:()=>locked(async()=>{for(const i of data.batches.flatMap(b=>b.items)){
  if(i.state==="approved"){i.state="preparing";save();try{await duplicate(i);i.draft=await recipeClient.generate({dish:i.dish,country:i.country,language:"en"});const prompt=await makePrompt(i);i.jobId=queue.enqueue(prompt).id;i.state="video";save();}catch{i.state="attention";save();}}
- if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued")j=await queue.submit(j.id);else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&j.videoUrl){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled"].includes(j.state)){i.state="attention";save();}}
+ if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){const today=day();if(data.batches.flatMap(b=>b.items).filter(x=>x.submissionDay===today).length>=7)continue;i.submissionDay=today;save();j=await queue.submit(j.id);}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&j.videoUrl){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled"].includes(j.state)){i.state="attention";save();}}
  }}),
  approveVideo:id=>locked(async()=>{const i=find(id);if(i.state!=="review")throw Error("Video not ready");await duplicate(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
  };
