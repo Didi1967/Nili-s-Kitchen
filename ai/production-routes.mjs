@@ -10,10 +10,11 @@ export function productionErrorCode(error){
  if(error instanceof SyntaxError)return "INVALID_JSON";
  return "PRODUCTION_ERROR";
 }
-export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,exportBatch,chatMode=false}){
+export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,exportBatch,chatMode=false,bridge}){
  const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
- app.get(base,wrap(()=>({...studio.list(),enabled,chatMode})));
+ app.get(base,wrap(()=>({...studio.list(),enabled,chatMode,bridge:bridge?.status()})));
+ if(bridge)app.post(base+"/bridge/retry",wrap(()=>bridge.retry()));
  app.post(base+"/propose",wrap(()=>studio.propose()));
  app.post(base+"/chat-package",wrap(req=>studio.importChatPackage(req.body)));
  app.post(base+"/preview/:date",wrap(req=>studio.queuePreviews(req.params.date)));
@@ -34,6 +35,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
   const hour=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Almaty",hour:"2-digit",hourCycle:"h23"}).format(now);
   const date=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty"}).format(now);
   if(!chatMode&&hour==="08"&&!studio.list().batches.some(b=>b.date===date)&&attemptedDate!==date){attemptedDate=date;try{await studio.propose();}catch(error){onError("Daily proposal blocked: "+productionErrorCode(error));}}
+  if(bridge)await bridge.tick();
   if(notify)await studio.notifyPending(notify);
   await studio.tick();
   if(notify)await studio.notifyPending(notify);
@@ -42,3 +44,4 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  const timer=setInterval(tick,60000);timer.unref();
  return ()=>clearInterval(timer);
 }
+
