@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a minimal, byte-preserving frontend update on the owner's confirmed Bluehost baseline."""
-import argparse, hashlib, pathlib, zipfile
+import argparse, hashlib, pathlib, stat, time, zipfile
 EXPECTED={
  "index.html":"4134b3df0508b6af887a3c76fcaa349799af0647ee38e2c847875953b7724dbd",
  "app.js":"07e29c8a81b2d9a6a7e38e6a7c7ba9bf04f6969295495eeedd71b59234d9aee7",
@@ -36,9 +36,15 @@ def patch(src,prior_zip,helper,out):
  data["recipe-production-video.js"]=helper.read_bytes()
  out.parent.mkdir(parents=True,exist_ok=True)
  with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:
-  for f,b in data.items():z.writestr(f,b)
+  for f,b in data.items():
+   info=zipfile.ZipInfo(f,date_time=time.localtime()[:6])
+   info.create_system=3
+   info.external_attr=(stat.S_IFREG | 0o644)<<16
+   info.compress_type=zipfile.ZIP_DEFLATED
+   z.writestr(info,b)
  with zipfile.ZipFile(out) as z:
   assert z.testzip() is None and all(z.read(f)==b for f,b in data.items())
+  assert all(stat.S_ISREG(v.external_attr>>16) and stat.S_IMODE(v.external_attr>>16)==0o644 for v in z.infolist())
  for f,b in data.items(): print(f,sha(b))
 if __name__=="__main__":
  p=argparse.ArgumentParser();p.add_argument("source",type=pathlib.Path);p.add_argument("previous_zip",type=pathlib.Path);p.add_argument("helper",type=pathlib.Path);p.add_argument("output",type=pathlib.Path);args=p.parse_args()
