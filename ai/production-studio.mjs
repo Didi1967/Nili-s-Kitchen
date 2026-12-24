@@ -3,10 +3,31 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
 
+// Never persist raw provider messages, requests, prompts, or credentials.
+export function previewErrorCode(error){
+ const message=typeof error?.message==="string"?error.message:"";
+ if([400,403].includes(error?.status)&&/organi[sz]ation.{0,80}verif|verif.{0,80}organi[sz]ation/i.test(message))return "OPENAI_ORGANIZATION_VERIFICATION_REQUIRED";
+ if(["billing_hard_limit_reached","insufficient_quota","billing_not_active"].includes(error?.code))return "OPENAI_BILLING_OR_QUOTA";
+ if(error?.name==="APIConnectionTimeoutError")return "OPENAI_TIMEOUT";
+ if(error?.name==="APIConnectionError")return "OPENAI_CONNECTION_ERROR";
+ if([400,401,403,404,408,409,422,429,500,502,503,504].includes(error?.status))return "OPENAI_HTTP_"+error.status;
+ if(["EACCES","EPERM","ENOSPC","EROFS","ENOENT","EEXIST"].includes(error?.code))return "PHOTO_FILE_"+error.code;
+ if(message==="Image model not configured")return "IMAGE_MODEL_NOT_CONFIGURED";
+ if(message==="Photo generation did not return image bytes")return "IMAGE_BYTES_MISSING";
+ if(message==="Invalid photo"||message==="Invalid photo identity")return "IMAGE_INVALID";
+ if(message==="Preview editor unavailable"||message==="Preview photo unavailable")return "PREVIEW_NOT_CONFIGURED";
+ return "PREVIEW_UNKNOWN_ERROR";
+}
+
 export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,savePhoto,photoPath,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
  for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}if(i.previewState==="preparing"){i.previewState="attention";save();}}
+ // Old versions did not persist photo errors. Do not restart their failed queue automatically.
+ if(!data.previewBlock){
+  const previous=[...data.batches].reverse().find(b=>b.items.some(i=>i.state==="proposed"&&i.previewState==="attention"&&!i.photoReady));
+  if(previous)blockPreviews(previous,"PREVIOUS_PREVIEW_FAILURE");
+ }
  function save(){fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});const tmp=file+"."+randomUUID();fs.writeFileSync(tmp,JSON.stringify(data),{mode:0o600,flag:"wx"});fs.renameSync(tmp,file);}
  const key=titleKey;
  const day=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).format(clock());
@@ -16,16 +37,33 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   if(!value||!["description","ingredients","regionalNote"].every(k=>typeof value[k]==="string"&&value[k].trim()&&value[k].length<=1000))return null;
   return Object.fromEntries(["description","ingredients","regionalNote"].map(k=>[k,value[k].trim()]));
  }
+ function blockPreviews(batch,code){
+  data.previewBlock={date:batch.date,code,at:clock().toISOString()};
+  for(const i of batch.items){
+   if(i.state==="proposed"&&(!i.preview||!i.photoReady)){
+    i.previewState="attention";i.previewFailureCode=code;i.problem="Fotoğraf/önizleme kuyruğu durduruldu: "+code;
+   }
+  }
+  save();
+ }
  function queuePreviews(batch,retry=false){
   let changed=false;
+  if(data.previewBlock){
+   if(!retry){
+    for(const i of batch.items)if(i.state==="proposed"&&(!i.preview||!i.photoReady)&&i.previewState!=="attention"){i.previewState="attention";i.previewFailureCode=data.previewBlock.code;i.problem="Fotoğraf/önizleme kuyruğu durduruldu: "+data.previewBlock.code;changed=true;}
+    if(changed)save();return;
+   }
+   delete data.previewBlock;changed=true;
+  }
   for(const i of batch.items){
    if(i.state!=="proposed")continue;
    if(i.preview&&i.photoReady){if(i.previewState!=="ready"){i.previewState="ready";changed=true;}continue;}
-   if(!i.previewState||(retry&&i.previewState==="attention")){i.previewState="queued";changed=true;}
+   if(!i.previewState||(retry&&i.previewState==="attention")){i.previewState="queued";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;changed=true;}
   }if(changed)save();
  }
  async function previewTick(){
   if(previewEnabled){const batch=data.batches.find(b=>b.date===day());if(batch)queuePreviews(batch);}
+  if(data.previewBlock)return;
   const batch=data.batches.find(b=>b.items.some(i=>i.state==="proposed"&&i.previewState==="queued"));if(!batch)return;
   const pending=batch.items.filter(i=>i.state==="proposed"&&i.previewState==="queued");
   const missing=pending.filter(i=>!i.preview);
@@ -35,7 +73,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
     if(typeof describeDishes!=="function")throw Error("Preview editor unavailable");
     const details=await describeDishes(missing);
     for(const i of missing){const p=normalizePreview(details.find(d=>d?.id===i.id));if(p){i.preview=p;i.previewState="queued";}else i.previewState="attention";}
-   }catch{for(const i of missing)i.previewState="attention";}
+   }catch(error){blockPreviews(batch,previewErrorCode(error));return;}
+   if(missing.some(i=>!i.preview)){blockPreviews(batch,"PREVIEW_DETAILS_INCOMPLETE");return;}
    save();
   }
   const i=pending.find(i=>i.preview&&i.previewState==="queued");if(!i)return;
@@ -46,8 +85,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
     if(photoPath&&fs.existsSync(photoPath(i.id)))i.photoReady=true;
     else {await generatePhoto(i);i.photoReady=true;}
    }
-   i.previewState="ready";
-  }catch{i.previewState="attention";}
+   i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;
+  }catch(error){blockPreviews(batch,previewErrorCode(error));return;}
   save();
  }
  async function duplicate(i){if(typeof checkDuplicate!=="function")throw Error("Catalog unavailable");const result=await checkDuplicate(i);if(result!==false)throw Error("Duplicate or unverified catalog");}
@@ -90,7 +129,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){const today=day();if(data.batches.flatMap(b=>b.items).filter(x=>x.submissionDay===today).length>=7)continue;i.submissionDay=today;save();j=await queue.submit(j.id);}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";save();}}
  }await previewTick();}),
  photoFile:id=>{const i=find(id);if(!i.photoReady||!photoPath)throw Error("Photo unavailable");return photoPath(id);},
- attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";save();return structuredClone(i);}),
+ attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}),
  approveVideo:id=>locked(async()=>{const i=find(id);if(i.state!=="review")throw Error("Video not ready");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));i.state="published";save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
  };
 }
