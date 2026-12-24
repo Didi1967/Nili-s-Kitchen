@@ -28,3 +28,8 @@
 - Live Contabo installation reported healthy and photo model access OK. First Admin proposal returned generic HTTP 409; exact cause was not observable in the old route.
 - One proposal request now asks for reserve candidates, filters duplicates, accepts exactly nine unique-country dishes, blocks unknown catalog status, and uses a fresh catalog snapshot to avoid repeated workbook reads. Approvals and publication still recheck live sources.
 - Authenticated operation errors and scheduler log use predefined sanitized diagnostic codes, no provider raw error text. 20 local tests passing; no new paid calls were made for this fix.
+
+## First-approval previews
+- Live first menu generated successfully (nine dishes observed by user). Initial UI showed only titles; new preview phase adds Turkish description, main ingredients, regional notes and private food photograph.
+- Explicit opt-in environment variable NILI_PRODUCTION_PREVIEW_PHOTOS=true queues current-day and future nine-dish batches. Existing IDs and menu remain intact. This permits up to nine paid preview image calls per daily batch; no Seedance calls before first approval. Approved items reuse their preview photo for publication; if a photo fails, explicit retry/manual upload is available, no automatic repeat of an ambiguous call.
+- Backfill missing descriptions in one request; create photos one at a time through scheduler, persist progress/recovery states, require preview info/photo at first approval when enabled. 22 local tests pass; Admin script syntax checked. Real preview calls not performed during development.
