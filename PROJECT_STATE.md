@@ -19,6 +19,7 @@
 ## Verification
 
 - User workbook read-only: 15 tabs; 43 new recipe headers; 1568 master rows, 7 new recipe rows, 1568 transfer rows, 393 archive rows (3536 source entries, not distinct dishes).
-- Local Node tests: 15 passing including mocked end-to-end production, duplicate guards, notification dedup, missing photo, two approvals and seven limit. Server and Admin JS syntax checked.
-- Real provider, current live data and SMTP delivery must be verified in a controlled deployment. No paid provider call or remote writes performed.
+- Local Node tests: 16 passing including mocked end-to-end production, duplicate guards, notification dedup, missing photo, two approvals and seven limit. Server and Admin JS syntax checked.
+- Real provider, current live data and SMTP delivery must be verified in a controlled deployment. No paid provider call or live server writes performed.
 - Deployment requires current Contabo server.js strict anchored patch (never overwrite divergent live file), backup, syntax/tests, and rollback plan; Bluehost Admin HTML separately compare against current live file. PR stack not merged. Enable feature only after validating prerequisites.
+- Dry-run deployment scripts are in scripts/; candidate tested with PR #4 server baseline and the user-supplied Bluehost admin(1).html; all candidate tests passed. Actual Contabo current source hash and storage schema remain to be checked by the read-only preflight.
