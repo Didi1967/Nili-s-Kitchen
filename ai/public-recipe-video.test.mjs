@@ -26,3 +26,9 @@ test("public video serves only published enabled recipe with matching non-cancel
  assert.equal(check(recipe,item,"../private"),null);
  fs.unlinkSync(file);fs.symlinkSync("/etc/passwd",file);assert.equal(check(),null);
 });
+
+test("accepts exact observed Seedance output host without broadening trust to arbitrary Volces hosts",()=>{
+ const host="ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
+ assert.equal(approvedDownloadUrl("https://"+host+"/video.mp4?signature=test").hostname,host);
+ for(const url of ["https://evil.volces.com/x","https://"+host+".evil.com/x","https://evil.tos-ap-southeast-1.volces.com/x","http://"+host+"/x","https://"+host+":444/x","https://user@"+host+"/x"])assert.throws(()=>approvedDownloadUrl(url));
+});

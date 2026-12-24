@@ -9,7 +9,9 @@ const MAX=40*1024*1024;
 // Only documented public BytePlus TOS endpoints, not arbitrary signed URLs or redirects.
 export function approvedDownloadUrl(raw){
  const u=new URL(raw);
- if(u.protocol!=="https:"||u.username||u.password||u.port||! /^(?:[a-z0-9-]+\.)?tos(?:-s3)?-[a-z0-9-]+\.bytepluses\.com(?:\.cn)?$/.test(u.hostname))throw Error("Video archive download unavailable");
+ const allowedHost=/^(?:[a-z0-9-]+\.)?tos(?:-s3)?-[a-z0-9-]+\.bytepluses\.com(?:\.cn)?$/.test(u.hostname)
+  || u.hostname==="ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com";
+ if(u.protocol!=="https:"||u.username||u.password||u.port||!allowedHost)throw Error("Video archive download unavailable");
  return u;
 }
 export function publicIPv4(ip){
