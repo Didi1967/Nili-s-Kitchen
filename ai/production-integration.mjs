@@ -8,6 +8,7 @@ import {downloadProviderVideo} from "./public-recipe-video.mjs";
 import {createProductionVideoMedia} from "./production-video-media.mjs";
 import {createProductionBridge} from "./production-bridge.mjs";
 import {createCatalogGuard} from "./production-catalog.mjs";
+import {createProductionExcelSync} from "./production-excel-sync.mjs";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
 export function createProductionIntegration({xlsx,sharp,client,model,imageModel,provider,privateDir,masterFile,catalogFiles,mediaDir,buildRecipe,readApproved,writeApproved,nextRecipeId,archiveDownload=downloadProviderVideo,previewEnabled=process.env.NILI_PRODUCTION_PREVIEW_PHOTOS==="true",chatMode=process.env.NILI_PRODUCTION_CHAT_MODE==="true",bridgeEnabled=process.env.NILI_PRODUCTION_BRIDGE_ENABLED==="true",bridgeRepo=process.env.NILI_PRODUCTION_BRIDGE_REPO,bridgeToken=process.env.NILI_PRODUCTION_BRIDGE_TOKEN,conversationUrl=process.env.NILI_PRODUCTION_CHAT_URL}){
@@ -49,6 +50,7 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
   return xlsx.write(workbook,{bookType:"xlsx",type:"buffer"});
  }
  const bridge=createProductionBridge({studio,repo:bridgeRepo,token:bridgeToken,conversationUrl,enabled:bridgeEnabled,chatMode});
- return {studio,exportBatch,chatMode,bridge};
+ const excel=createProductionExcelSync({masterFile,privateDir,studio,readApproved});
+ return {studio,exportBatch,chatMode,bridge,syncExcel:excel.sync,excelStatus:excel.status};
 }
 

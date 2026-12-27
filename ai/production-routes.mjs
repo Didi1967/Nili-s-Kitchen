@@ -11,10 +11,10 @@ export function productionErrorCode(error){
  if(error instanceof SyntaxError)return "INVALID_JSON";
  return "PRODUCTION_ERROR";
 }
-export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,videoUpload,exportBatch,chatMode=false,bridge}){
+export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,videoUpload,exportBatch,chatMode=false,bridge,syncExcel,excelStatus}){
  const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
- app.get(base,wrap(()=>({...studio.adminList(),enabled,chatMode,bridge:bridge?.status()})));
+ app.get(base,wrap(()=>({...studio.adminList(),enabled,chatMode,bridge:bridge?.status(),excelSync:excelStatus?.()})));
  app.get(base+"/progress",wrap(()=>studio.progress(true)));
  if(bridge)app.post(base+"/bridge/retry",wrap(()=>bridge.retry()));
  app.post(base+"/propose",wrap(()=>studio.propose()));
@@ -50,6 +50,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
   if(bridge)await bridge.tick();
   if(notify)await studio.notifyPending(notify);
   await studio.tick();
+  if(syncExcel)syncExcel();
   if(notify)await studio.notifyPending(notify);
  }catch{onError("Production scheduler blocked");}finally{active=false;}}
  let attemptedDate="";
