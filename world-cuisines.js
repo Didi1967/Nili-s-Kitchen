@@ -778,6 +778,7 @@ async function openRecipe(index){
       </div>
     </article>
   `;
+  window.attachPublishedProductionVideo?.(recipePageBody,recipe,API_BASE,lang);
   $("recipeFullPage").setAttribute("aria-hidden","false");
   document.body.classList.add("recipe-full-page-open");
   history.replaceState(null,"",`${location.pathname}?lang=${lang}#recipe-${encodeURIComponent(recipe.id||index)}`);
@@ -821,6 +822,7 @@ async function openRecipe(index){
         <footer class="recipe-story-footer"><span>Nili's Kitchen</span><button type="button" onclick="closeModal()">← ${esc(backLabel)}</button></footer>
       </div>
     </article>`;
+  window.attachPublishedProductionVideo?.(recipePageBody,recipe,API_BASE,lang);
   $("recipeFullPage").setAttribute("aria-hidden","false");
   document.body.classList.add("recipe-full-page-open");
   history.replaceState(null,"",`${location.pathname}?lang=${lang}#recipe-${encodeURIComponent(recipe.id||index)}`);

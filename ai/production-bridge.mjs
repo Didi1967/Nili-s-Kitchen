@@ -41,7 +41,7 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
    const ref=await api("/git/ref/heads/main");
    commit=ref.object?.sha;
    if(ref.object?.type!=="commit"||!SHA.test(commit))fail("BRIDGE_INVALID_COMMIT");
-   if(studio.list().batches.some(b=>b.bridgeCommit===commit)){state={state:"ready",commit};lastAttempt=commit;return;}
+   if(studio.list().batches.some(b=>b.bridgeCommit===commit||b.bridgeCommits?.includes(commit))){state={state:"ready",commit};lastAttempt=commit;return;}
    if(lastAttempt===commit)return;
    const object=await api("/git/commits/"+commit);
    const treeSha=object.tree?.sha;
@@ -56,14 +56,14 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
    if(payload.approval!=="chat-approved"||payload.date!==dateInAlmaty(clock)){state={state:"waiting",code:"BRIDGE_NOT_APPROVED_OR_TODAY"};lastAttempt=commit;return;}
    let items;
    try{items=validateChatPackage(payload);}catch{fail("BRIDGE_PACKAGE_INVALID");}
-   state={state:"receiving",received:0,total:9};
+   state={state:"receiving",received:0,total:items.length};
    let total=0;
    const photos=new Map();
    for(const item of items){
     const photo=entries.get("photos/"+item.photoFile);
     if(!Number.isSafeInteger(photo?.size)||photo.size<1||photo.size>MAX_PHOTO||total+photo.size>MAX_TOTAL)fail("BRIDGE_PHOTO_LIMIT");
     const bytes=await blob(photo,MAX_PHOTO);total+=bytes.length;
-    photos.set(item.photoFile,bytes);state={state:"receiving",received:photos.size,total:9};
+    photos.set(item.photoFile,bytes);state={state:"receiving",received:photos.size,total:items.length};
    }
    try{await studio.importBridgePackage({payload,photos,commit});}
    catch(error){

@@ -3,6 +3,7 @@ import {createRecipeDraftClient} from "./ai/recipe-draft-client.mjs";
 import {createVideoQueue} from "./ai/video-queue.mjs";
 import {mountAiRoutes} from "./ai/admin-routes.mjs";
 import {createProductionIntegration} from "./ai/production-integration.mjs";
+import {publishedVideoFile} from "./ai/public-recipe-video.mjs";
 import {mountProductionRoutes} from "./ai/production-routes.mjs";
 import * as productionXlsx from "xlsx";
 import express from "express";
@@ -2919,6 +2920,20 @@ app.post("/localize-recipe-detail",async(req,res)=>{
     console.log("RECIPE DETAIL TRANSLATE FAILED:",error.message);
     return res.status(503).json({error:"Complete recipe translation failed"});
   }
+});
+
+// Range-enabled playback, gated by the currently published recipe and approved local archive.
+app.get("/public-production-video/:id",(req,res)=>{
+  try{
+    const id=String(req.params.id||"");
+    if(!/^[0-9a-f-]{36}$/.test(id))return res.sendStatus(404);
+    const directory=storagePath("ai-private","production");
+    const state=JSON.parse(fs.readFileSync(path.join(directory,"production-state.json"),"utf8"));
+    const file=publishedVideoFile({id,recipes:readApprovedRecipes(),state,directory:path.join(directory,"videos")});
+    if(!file)return res.sendStatus(404);
+    res.setHeader("Cache-Control","no-store");
+    res.type("video/mp4").sendFile(file,{acceptRanges:true});
+  }catch{return res.sendStatus(404);}
 });
 
 app.get("/public-recipe/:id",async(req,res)=>{

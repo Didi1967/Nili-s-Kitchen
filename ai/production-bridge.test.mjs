@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createProductionBridge} from "./production-bridge.mjs";
 import {CHAT_FIELDS} from "./production-chat-package.mjs";
-function fixture({isPrivate=true,tamper=false,approved=true,stale=false}={}){
+function fixture({isPrivate=true,tamper=false,approved=true,stale=false,count=9}={}){
  const commit="1".repeat(40),tree="2".repeat(40),calls=[],imported=[],entries=[],blobs=new Map();
  const payload={version:1,date:stale?"2026-12-23":"2026-12-24",approval:approved?"chat-approved":"draft",items:["TR","IT","FR","JP","MX","GB","PE","KR","AU"].map((countryCode,i)=>({
  dish:"Dish "+i,country:"Country "+i,countryCode,photoFile:"dish-"+i+".jpg",preview:{description:"Description",ingredients:"Ingredients",regionalNote:"Region"},
  draft:{...Object.fromEntries(CHAT_FIELDS.map(k=>[k,"Content"])),"Türkçe Ad":"Türkçe "+i,"Zorluk":"Orta",socialTitle:"Title",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]},videoPrompt:"x".repeat(4600)
- }))};
+ })).slice(0,count)};
  function add(path,data){const sha=createHash("sha1").update("blob "+data.length+"\0").update(data).digest("hex");entries.push({path,sha,size:data.length,type:"blob",mode:"100644"});blobs.set(sha,{sha,encoding:"base64",content:data.toString("base64")});return sha;}
  add("nili-package.json",Buffer.from(JSON.stringify(payload)));
  for(const i of payload.items){const sha=add("photos/"+i.photoFile,Buffer.from(i.photoFile));if(tamper&&i===payload.items[8])blobs.get(sha).content=Buffer.from("tampered").toString("base64");}
@@ -42,3 +42,5 @@ test("checksum failure does not submit partial batch; requires explicit retry or
 test("no approval or wrong local date never imports",async()=>{
  for(const params of [{approved:false},{stale:true}]){const {bridge,imported}=fixture(params);await bridge.tick();assert.equal(bridge.status().state,"waiting");assert.equal(imported.length,0);}
 });
+
+test("bridge accepts a selected three-meal package and imports exactly three photos",async()=>{const {bridge,imported}=fixture({count:3});await bridge.tick();assert.equal(bridge.status().state,"ready");assert.equal(imported[0].photos.size,3);assert.equal(imported[0].payload.items.length,3);});

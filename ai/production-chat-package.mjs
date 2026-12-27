@@ -1,14 +1,14 @@
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 
 const reserved=new Set(["Geçici ID","Recipe ID","System Key","Yayına Açık","Fotoğraf","E-Kitap Görsel URL","Kaynak URL","Doğrulama Kaynağı","Doğrulama Durumu","Editoryal Durum","Editör Kararı","Editör Notu"]);
+export const MAX_CHAT_ITEMS=30;
 export const CHAT_FIELDS=HEADERS.filter(k=>!reserved.has(k));
 const valid=(v,max=8000)=>typeof v==="string"&&Boolean(v.trim())&&v.length<=max;
 export function validateChatPackage(input){
- if(!input||input.version!==1||!Array.isArray(input.items)||input.items.length!==9)throw Error("Invalid ChatGPT package");
- const names=new Set(),files=new Set(),countries=new Set();
+ if(!input||input.version!==1||!Array.isArray(input.items)||input.items.length<1||input.items.length>MAX_CHAT_ITEMS)throw Error("Invalid ChatGPT package");
+ const names=new Set(),files=new Set();
  return input.items.map((i)=>{
-  if(!i||!valid(i.dish,200)||!valid(i.country,200)||!/^([A-Z]{2})$/.test(i.countryCode)||countries.has(i.countryCode))throw Error("Invalid ChatGPT package country");
-  countries.add(i.countryCode);
+  if(!i||!valid(i.dish,200)||!valid(i.country,200)||!/^([A-Z]{2})$/.test(i.countryCode))throw Error("Invalid ChatGPT package country");
   const key=i.dish.trim().toLowerCase();
   if(names.has(key))throw Error("Duplicate ChatGPT package title");names.add(key);
   if(typeof i.photoFile!=="string"||!/^[-a-zA-Z0-9_]+\.(jpg|jpeg|png|webp)$/i.test(i.photoFile)||files.has(i.photoFile.toLowerCase()))throw Error("Invalid ChatGPT package photo");
