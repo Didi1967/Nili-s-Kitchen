@@ -131,3 +131,5 @@
 - User clarification: contemporary premium, visually abundant equipment-filled kitchen only; no classical, rustic, farmhouse or vintage decor. Preserve visual depth, modern cabinetry, integrated appliances, shelves and tasteful lighting. No extra people.
 
 - User approved combined archive + modern kitchen deployment. Guarded installer scripts/install-archive-kitchen.py checks immutable live base and payload, runs 43 tests, backs up changed backend files and rolls back if health fails. Does not change .env, production data, media, or initiate a paid call. Awaiting actual server apply and Bluehost Admin upload.
+
+- Found Admin display defect: published items leave active cards, recent completed rows did not render the persisted recipe ID. Candidate adds immediate publish receipt, completed and all-video archive Recipe ID, and explicit video-only message. No ID allocation or publication logic changed. 43/43 tests and Admin syntax passed. Actual live publication record reconciliation pending user read-only output; no live change.

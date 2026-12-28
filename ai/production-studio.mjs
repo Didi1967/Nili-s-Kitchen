@@ -140,7 +140,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   const total=rows.length,pages=Math.max(1,Math.ceil(total/size)),current=Math.min(page,pages);
   return {total,page:current,pages,items:rows.slice((current-1)*size,current*size).map(({i,videoUrl,kind,date})=>{
    const present=mediaStatus(i),localVideo=Boolean(i.localVideo&&present.video);
-   return {id:i.id,dish:i.dish||"Adsız yemek",country:i.country||"",date,state:i.state,videoProvider:kind,localVideo,mediaAvailable:localVideo&&present.cover,videoUrl};
+   return {id:i.id,dish:i.dish||"Adsız yemek",country:i.country||"",date,state:i.state,videoProvider:kind,localVideo,mediaAvailable:localVideo&&present.cover,videoUrl,recipeId:typeof i.publication?.recipeId==="string"?i.publication.recipeId:null};
   })};
  },
  progress:(visibleOnly=false)=>{

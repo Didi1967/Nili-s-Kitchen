@@ -3392,7 +3392,7 @@ async function req(suffix="",options={}){
  if(!r.ok){let code="";try{code=(await r.json()).code||""}catch{}if(code==="VIDEO_ARCHIVE_REQUIRED")throw Error("Otomatik arşivleme tamamlanamadı. Videoyu indirip MP4 arşivle düğmesiyle yükleyin; tarif henüz yayınlanmadı.");throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+(code?" / "+code:"")+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");}
  return r;
 }
-async function act(id,action,body){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});await load()}
+async function act(id,action,body){const response=await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});const outcome=action==="approve-video"?await response.json():null;await load();if(outcome?.publication?.recipeId)status.textContent="Tarif yayınlandı · Tarif ID: "+outcome.publication.recipeId;else if(outcome?.state==="video_approved")status.textContent="Yalnızca video onaylandı; tarif yayınlanmadı ve Tarif ID atanmadı.";else if(outcome?.state==="published")status.textContent="Yayın sonucu kontrol edilmeli; Tarif ID alınamadı. Tekrar yayınlamayın.";}
 async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.closest("article")?.querySelector("[data-action-feedback]");if(feedback)feedback.textContent="İşlem sürüyor…";try{await fn();if(feedback?.isConnected)feedback.textContent=""}catch(e){status.textContent=e.message;if(feedback?.isConnected)feedback.textContent=e.message}finally{busy=false}}
 async function appendArchivedPlayer(item,container,urls=photoUrls){
  const player=node("div");player.style.cssText="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:10px 0";
@@ -3527,6 +3527,9 @@ async function load(){
   const recent=node("section");recent.dataset.recentCompleted="";recent.append(node("h3","Son 24 saatte tamamlananlar"));
   for(const i of finished){const row=node("article");row.dataset.completedMeal="";if(i.archiveAt)row.dataset.archiveAt=i.archiveAt;row.style.cssText="padding:10px 0;border-bottom:1px solid #ddd";
    row.append(node("h4",i.country+" — "+i.dish),node("p",stateLabel(i)));
+   if(i.publication?.recipeId){const idRow=node("p","Tarif ID: "+i.publication.recipeId);idRow.style.fontWeight="700";row.append(idRow);}
+   else if(i.state==="video_approved")row.append(node("p","Yalnızca video onaylandı; tarif ID yok."));
+   else if(i.state==="published")row.append(node("p","Tarif ID doğrulanamadı; tekrar yayınlamayın."));
    const feedback=node("p");feedback.dataset.actionFeedback="";feedback.setAttribute("aria-live","polite");
    if(!i.videoCancelled){
     const actions=node("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
@@ -3569,6 +3572,8 @@ async function loadArchive(){
   for(const i of data.items){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
    card.append(node("h4",i.country+" — "+i.dish),node("p",providerName(i.videoProvider)+" · "+i.date+" · "+stateLabel(i)));
+   if(i.recipeId){const idRow=node("p","Tarif ID: "+i.recipeId);idRow.style.fontWeight="700";card.append(idRow);}
+   else if(i.state==="video_approved")card.append(node("p","Yalnızca video onaylandı; tarif ID yok."));
    const feedback=node("p");feedback.dataset.actionFeedback="";card.append(feedback);
    if(i.localVideo){
     await appendArchivedPlayer(i,card,archiveUrls);
