@@ -52,6 +52,11 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
    i.localVideo=true;save();
   }catch{throw Error("Video archive required");}
  }
+ function reelsCaption(i){
+  const d=i.draft;
+  if(!d||typeof d.socialTitle!=="string"||typeof d.socialDescription!=="string"||!d.socialTitle.trim()||!d.socialDescription.trim()||!Array.isArray(d.hashtags)||d.hashtags.length!==5||!d.hashtags.every(t=>typeof t==="string"&&/^#[\p{L}\p{N}_]+$/u.test(t))||new Set(d.hashtags.map(t=>t.toLowerCase())).size!==5)return null;
+  return [d.socialTitle.trim(),d.socialDescription.trim(),d.hashtags.join(" ")].join("\n\n");
+ }
  const find=id=>{const item=data.batches.flatMap(b=>b.items).find(i=>i.id===id);if(!item)throw Error("Unknown item");return item;};
  async function locked(fn){if(busy)throw Error("Studio busy");busy=true;try{return await fn();}finally{busy=false;}}
  function normalizePreview(value){
@@ -118,7 +123,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  adminList:()=>{
   const jobs=new Map(queue.list().map(j=>[j.id,j])),now=clock().getTime();
   const view=structuredClone(data);
-  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);return [{...i,archiveAt:expires,mediaAvailable:available.video&&available.cover}];})})).filter(b=>b.items.length);
+  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);return [{...i,archiveAt:expires,mediaAvailable:available.video&&available.cover,reelsCaption:reelsCaption(i)}];})})).filter(b=>b.items.length);
   // Superseded/replaced proposals remain server-side history, not active Admin data.
   delete view.supersededBatches;return view;
  },
@@ -140,7 +145,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   const total=rows.length,pages=Math.max(1,Math.ceil(total/size)),current=Math.min(page,pages);
   return {total,page:current,pages,items:rows.slice((current-1)*size,current*size).map(({i,videoUrl,kind,date})=>{
    const present=mediaStatus(i),localVideo=Boolean(i.localVideo&&present.video);
-   return {id:i.id,dish:i.dish||"Adsız yemek",country:i.country||"",date,state:i.state,videoProvider:kind,localVideo,mediaAvailable:localVideo&&present.cover,videoUrl,recipeId:typeof i.publication?.recipeId==="string"?i.publication.recipeId:null};
+   return {id:i.id,dish:i.dish||"Adsız yemek",country:i.country||"",date,state:i.state,videoProvider:kind,localVideo,mediaAvailable:localVideo&&present.cover,videoUrl,recipeId:typeof i.publication?.recipeId==="string"?i.publication.recipeId:null,reelsCaption:reelsCaption(i),instagramPublishedAt:i.instagramPublishedAt||null};
   })};
  },
  progress:(visibleOnly=false)=>{
@@ -305,6 +310,13 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   if(!videoMedia||!["gemini","review","published","video_approved"].includes(i.state)||i.videoCancelled)throw Error("Video upload not available");
   const present=mediaStatus(i);if(present.video||present.cover)throw Error("Video upload not available");
   await videoMedia.store(id,bytes);i.localVideo=true;if(!final)i.state="review";save();return structuredClone(i);
+ }),
+ markInstagramPublished:(id,published)=>locked(async()=>{
+  const i=find(id);
+  if(typeof published!=="boolean"||!["review","published","video_approved"].includes(i.state)||i.videoCancelled||(!i.localVideo&&!i.videoUrl))throw Error("Instagram mark unavailable");
+  if(published){if(!i.instagramPublishedAt){i.instagramPublishedAt=clock().toISOString();save();}}
+  else if(i.instagramPublishedAt){delete i.instagramPublishedAt;save();}
+  return {id:i.id,instagramPublishedAt:i.instagramPublishedAt||null};
  }),
  archiveVideo:id=>locked(async()=>{
   const i=find(id);if(!["review","published","video_approved"].includes(i.state)||i.videoCancelled)throw Error("Video archive required");
