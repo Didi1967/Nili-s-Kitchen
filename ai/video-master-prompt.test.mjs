@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {KITCHEN_SETTING,KITCHEN_NEGATIVE,validateMasterPrompt,validateKitchenSetting} from "./video-master-prompt.mjs";
+import {KITCHEN_SETTING,KITCHEN_NEGATIVE,LOGO_BRANDING,LOGO_NEGATIVE,validateMasterPrompt,validateKitchenSetting,validateLogoPlacement} from "./video-master-prompt.mjs";
 import {validateChatPackage,CHAT_FIELDS} from "./production-chat-package.mjs";
 const base="CHEF — MANDATORY:\n30–35 female chef. Image 1 logo left chest, name right chest, flag right upper sleeve. Head completely uncovered, hair tied back, short nails, no nail polish, natural makeup, no headscarf.\nFORMAT:\n8-second 9:16\nSETTING:\n";
 const tail="\nINGREDIENTS:\nFood.\nTIMELINE:\n6.0–8.0s finished dish.\nCONTINUITY:\nSame ingredients.\nPHYSICAL REALISM:\nRealistic.\nAUTHENTICITY:\nRegional.\nBRANDING:\nLogo once.\nNEGATIVE PROMPT:\n";
@@ -18,4 +18,14 @@ test("marked new Chat packages reject blank walls, legacy packages still import"
  const old=make(prompt("Bare wall","No extra people"));assert.equal(validateChatPackage(old).length,1);
  assert.throws(()=>validateChatPackage({...old,kitchenStandard:1}),/Invalid ChatGPT package prompt/);
  assert.equal(validateChatPackage({...make(prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE)),kitchenStandard:1}).length,1);
+});
+
+test("version 2 logo contract requires exclusive left-chest-only placement and no final frame logo",()=>{
+ const good=prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE+" "+LOGO_NEGATIVE).replace("Logo once.",LOGO_BRANDING);
+ const fixed=good.slice(0,4700);
+ assert.equal(validateMasterPrompt(fixed,{photoRequired:true,kitchenRequired:true,logoRequired:true}),fixed);
+ assert.throws(()=>validateLogoPlacement(prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE)),/Exclusive chef chest logo required/);
+ const p={version:1,kitchenStandard:2,items:[{dish:"Cartola",country:"Brazil",countryCode:"BR",photoFile:"cartola.jpg",preview:{description:"Dish",ingredients:"Banana",regionalNote:"Regional"},draft:{...Object.fromEntries(CHAT_FIELDS.map(k=>[k,"Content"])),Zorluk:"Orta",socialTitle:"Title",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]},videoPrompt:fixed}]};
+ assert.equal(validateChatPackage(p).length,1);p.items[0].videoPrompt=prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE);
+ assert.throws(()=>validateChatPackage(p),/Invalid ChatGPT package prompt/);
 });

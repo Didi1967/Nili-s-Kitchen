@@ -3392,8 +3392,51 @@ async function req(suffix="",options={}){
  if(!r.ok){let code="";try{code=(await r.json()).code||""}catch{}if(code==="VIDEO_ARCHIVE_REQUIRED")throw Error("Otomatik arşivleme tamamlanamadı. Videoyu indirip MP4 arşivle düğmesiyle yükleyin; tarif henüz yayınlanmadı.");throw Error(r.status===404?"Otomatik üretim henüz etkin değil":"İşlem engellendi (HTTP "+r.status+(code?" / "+code:"")+"). Tekrar ücretli işlem başlatmadan durumu kontrol edin.");}
  return r;
 }
-async function act(id,action,body){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});await load()}
+async function act(id,action,body){const response=await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});const outcome=action==="approve-video"?await response.json():null;const receipt=outcome?.publication?.recipeId?"Tarif yayınlandı · Tarif ID: "+outcome.publication.recipeId:outcome?.state==="video_approved"?"Yalnızca video onaylandı; tarif yayınlanmadı ve Tarif ID atanmadı.":outcome?.state==="published"?"Yayın sonucu kontrol edilmeli; Tarif ID alınamadı. Tekrar yayınlamayın.":null;try{await load();}catch(error){if(receipt){status.textContent=receipt+" · Liste yenilenemedi; tekrar yayınlamayın.";return;}throw error;}if(receipt)status.textContent=receipt;}
 async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.closest("article")?.querySelector("[data-action-feedback]");if(feedback)feedback.textContent="İşlem sürüyor…";try{await fn();if(feedback?.isConnected)feedback.textContent=""}catch(e){status.textContent=e.message;if(feedback?.isConnected)feedback.textContent=e.message}finally{busy=false}}
+function appendReelsPreparation(i,container,urls=photoUrls){
+ if(i.videoCancelled||!["review","published","video_approved"].includes(i.state)||(!i.localVideo&&!i.videoUrl))return;
+ const panel=node("div");panel.style.cssText="border:1px solid #ddd;border-radius:8px;padding:10px;margin:10px 0";
+ const notice=node("p");notice.setAttribute("aria-live","polite");
+ const history=node("p");
+ const mark=button("",async()=>{
+  const published=!i.instagramPublishedAt;
+  if(!confirm(published?"Instagram'da gerçekten yayınladın mı?":"Instagram yayınlandı işareti kaldırılsın mı?"))return;
+  const r=await req("/"+encodeURIComponent(i.id)+"/instagram-published",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({published})});
+  i.instagramPublishedAt=(await r.json()).instagramPublishedAt;renderMark();
+ });
+ function renderMark(){
+  history.textContent=i.instagramPublishedAt?"Instagram: Yayınlandı ("+new Date(i.instagramPublishedAt).toLocaleDateString("tr-TR")+")":"Instagram: Henüz yayınlanmadı";
+  mark.textContent=i.instagramPublishedAt?"Instagram işaretini kaldır":"Instagram'da yayınlandı";
+ }
+ renderMark();
+ const details=node("details");details.append(node("summary","İngilizce başlık, açıklama ve 5 hashtag"));
+ const field=node("textarea");field.value=i.reelsCaption||"";field.readOnly=true;field.rows=5;field.style.cssText="width:100%;box-sizing:border-box;user-select:text";field.setAttribute("aria-label","Instagram paylaşım metni");
+ const copy=button("Metni kopyala",async()=>{details.open=true;notice.textContent=await copyTextFromField(field)?"Metin kopyalandı.":"Metin seçildi; telefonun Kopyala komutunu kullan."},!i.reelsCaption);
+ details.append(field,copy);
+ let mp4Url=null;
+ const download=node("a","MP4 indir");download.style.cssText="display:none;margin:8px 8px 0 0";
+ const instagram=node("a","Instagram'ı aç");instagram.href="https://www.instagram.com/";instagram.target="_blank";instagram.rel="noopener noreferrer";instagram.style.cssText="display:inline-block;margin:8px 8px 0 0";
+ const prep=button("Instagram Reels hazırla",async()=>{
+  if(!i.reelsCaption)throw Error("İngilizce başlık, açıklama veya beş hashtag eksik.");
+  details.open=true;
+  const copied=await copyTextFromField(field);
+  notice.textContent=(copied?"Paylaşım metni kopyalandı. ":"Metin seçildi; Kopyala komutunu kullan. ")+"MP4 hazırlanıyor…";
+  try{
+   if(!mp4Url){
+    if(!i.localVideo){await req("/"+encodeURIComponent(i.id)+"/archive-video",{method:"POST"});i.localVideo=true;}
+    const r=await req("/"+encodeURIComponent(i.id)+"/video-file");
+    mp4Url=URL.createObjectURL(await r.blob());urls.push(mp4Url);
+   }
+   const safe=(i.dish||"Nili-Kitchen").replace(/[^\p{L}\p{N}._ -]/gu,"_").trim()||"Nili-Kitchen";
+   download.href=mp4Url;download.download=safe+".mp4";download.style.display="inline-block";download.click();
+   notice.textContent=(copied?"Metin kopyalandı. ":"Metni elle kopyala. ")+"MP4 indirme başlatıldı. İndirme olmadıysa MP4 indir bağlantısına dokun.";
+  }catch(error){notice.textContent=(copied?"Metin kopyalandı. ":"Metni elle kopyala. ")+"MP4 hazırlanamadı; mevcut videoyu arşivleyin. Yeni üretim başlatılmadı.";throw error;}
+ },!i.reelsCaption);
+ panel.append(prep,details,download,instagram,notice,history,mark);
+ if(!i.reelsCaption)panel.append(node("p","Paylaşım metni eksik; tarifte başlık, açıklama ve beş hashtag gerekli."));
+ container.append(panel);
+}
 async function appendArchivedPlayer(item,container,urls=photoUrls){
  const player=node("div");player.style.cssText="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:10px 0";
  const video=node("video");video.controls=true;video.playsInline=true;video.preload="none";video.setAttribute("aria-label",item.dish+" videosu");video.style.cssText="display:block;width:min(100%,236px);aspect-ratio:9/16;max-height:420px;object-fit:contain;background:#111;border-radius:8px";
@@ -3486,7 +3529,7 @@ async function load(){
     const details=node("details");details.append(node("summary","Master video promptu ("+(i.videoPrompt?.length||0)+" karakter)"));const prompt=node("textarea");prompt.value=i.videoPrompt||"";prompt.maxLength=4999;prompt.rows=10;prompt.style.width="100%";details.append(prompt,button("Düzeltilmiş promptu kaydet",()=>act(i.id,"prompt",{prompt:prompt.value})));secondary.append(details);
    }
    if(i.state==="review"&&!i.localVideo&&!i.videoCancelled){const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(node("p","Gerekirse MP4 dosyasını manuel arşivleyin."),input,button("MP4 arşivle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
-   if(i.state==="gemini"){const field=node("textarea");field.value=i.videoPrompt||"";field.readOnly=true;field.rows=4;field.style.cssText="width:100%;user-select:text";field.setAttribute("aria-label","Gemini video promptu");secondary.append(field,button("Promptu kopyala",async()=>{const copied=await copyTextFromField(field);feedback.textContent=copied?"Prompt kopyalandı. Gemini’ye yapıştırın.":"Metin seçildi; cihazınızın Kopyala komutunu kullanın."}),button("Orijinal logoyu indir",async()=>{const r=await req("/logo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download="Nili-Kitchen-AI.webp";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}),button("Yemek fotoğrafını indir",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+".jpg";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));const link=node("a","Gemini’yi aç");link.href="https://gemini.google.com/";link.target="_blank";link.rel="noopener noreferrer";main.append(link);link.style.cssText="display:inline-block;padding:8px 12px;border-radius:8px;background:#31554a;color:white;text-decoration:none";secondary.append(node("p","Gemini Plus: logo ve yemek fotoğrafını ekleyin, promptu yapıştırın; 8 sn / 9:16. MP4’ü buradan yükleyin."));const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(input,button("Gemini MP4 yükle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
+   if(i.state==="gemini"){const field=node("textarea");field.value=i.videoPrompt||"";field.readOnly=true;field.rows=4;field.style.cssText="width:100%;user-select:text";field.setAttribute("aria-label","Gemini video promptu");secondary.append(field,button("Promptu kopyala",async()=>{const copied=await copyTextFromField(field);feedback.textContent=copied?"Prompt kopyalandı. Gemini’ye yapıştırın.":"Metin seçildi; cihazınızın Kopyala komutunu kullanın."}),button("Orijinal logoyu indir",async()=>{const r=await req("/logo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download="Nili-Kitchen-AI.webp";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}),button("Yemek fotoğrafını indir",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+".jpg";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));const link=node("a","Gemini’yi aç");link.href="https://gemini.google.com/";link.target="_blank";link.rel="noopener noreferrer";main.append(link);link.style.cssText="display:inline-block;padding:8px 12px;border-radius:8px;background:#31554a;color:white;text-decoration:none";secondary.append(node("p","Gemini Plus: logo ve yemek fotoğrafını ekleyin, promptu yapıştırın. Dikey 9:16 MP4’ü buradan yükleyin; video süre sınırı yok."));const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(input,button("Gemini MP4 yükle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
    const gemini=i.videoProvider==="gemini",veo=["veo","veo-fast"].includes(i.videoProvider);
    const retry=button("Yeniden üret",async()=>{if(confirm(gemini?"Önceki arşiv korunarak Gemini için yeni deneme hazırlansın mı?":veo?"Yeni ücretli Veo denemesi başlatılsın mı? Önceki arşiv korunur.":"Yeni ücretli Seedance denemesi başlatılsın mı? Önceki arşiv korunur."))await act(i.id,gemini?"retry-gemini":"retry-video")},!progressById.get(i.id)?.retryAllowed);
    retry.dataset.jobRetry=i.id;secondary.append(retry);
@@ -3496,7 +3539,7 @@ async function load(){
     button("Sadece tarifi iptal et",async()=>{if(confirm("Tarif iptal edilir, video Instagram için korunur."))await act(i.id,"cancel-part",{part:"recipe"})},!canCancel||i.recipeCancelled||i.videoCancelled),
     button("Sadece videoyu iptal et",async()=>{if(confirm("Video iptal edilir; tarif ayrı onaya geçer. Gönderilmiş ücretli iş durdurulamaz."))await act(i.id,"cancel-part",{part:"video"})},!canCancel||i.recipeCancelled||i.videoCancelled||paidActive),
     button("Yemeğin tamamını iptal et",async()=>{if(confirm("Yemeği, tarifi ve videoyu iptal et?"))await act(i.id,"cancel-part",{part:"all"})},!canCancel||paidActive));
-   if(i.localVideo&&!i.videoCancelled){await appendArchivedPlayer(i,card);for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapak görseli indir","jpg"]])secondary.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
+   if(i.localVideo&&!i.videoCancelled){await appendArchivedPlayer(i,card);for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Kapak görseli indir (isteğe bağlı)","jpg"]])secondary.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
    if(["review","recipe_review"].includes(i.state)){
     try{const u=new URL(i.videoUrl);if(!i.localVideo&&!i.videoCancelled&&u.protocol==="https:"){
      const link=node("a","Videoyu izle");link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";card.append(link);
@@ -3518,6 +3561,7 @@ async function load(){
     const details=node("details");details.append(node("summary","Tarif, Excel alanları ve sosyal medya metni"));
     for(const [k,v] of Object.entries(i.draft)){const p=node("p");p.append(node("strong",k+": "),node("span",Array.isArray(v)?v.join(" "):String(v)));details.append(p)}card.append(details);
    }
+   appendReelsPreparation(i,card);
    if(i.publication)card.append(node("p","Tarif ID: "+i.publication.recipeId));
    box.append(card);
   }root.append(box);
@@ -3527,11 +3571,14 @@ async function load(){
   const recent=node("section");recent.dataset.recentCompleted="";recent.append(node("h3","Son 24 saatte tamamlananlar"));
   for(const i of finished){const row=node("article");row.dataset.completedMeal="";if(i.archiveAt)row.dataset.archiveAt=i.archiveAt;row.style.cssText="padding:10px 0;border-bottom:1px solid #ddd";
    row.append(node("h4",i.country+" — "+i.dish),node("p",stateLabel(i)));
+   if(i.publication?.recipeId){const idRow=node("p","Tarif ID: "+i.publication.recipeId);idRow.style.fontWeight="700";row.append(idRow);}
+   else if(i.state==="video_approved")row.append(node("p","Yalnızca video onaylandı; tarif ID yok."));
+   else if(i.state==="published")row.append(node("p","Tarif ID doğrulanamadı; tekrar yayınlamayın."));
    const feedback=node("p");feedback.dataset.actionFeedback="";feedback.setAttribute("aria-live","polite");
    if(!i.videoCancelled){
     const actions=node("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
     let archived=Boolean(i.localVideo&&i.mediaAvailable);
-    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı indir","jpg"]]){
+    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Kapak görseli indir (isteğe bağlı)","jpg"]]){
      actions.append(button(label,async()=>{
       if(!archived){try{await req("/"+encodeURIComponent(i.id)+"/archive-video",{method:"POST"});archived=true;}catch(e){throw Error(e.message.includes("arşivleme")?"Mevcut video arşivlenemedi. Orijinal MP4 elinizdeyse aşağıdan yükleyin; yeni üretim başlatılmadı.":e.message);}}
       const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.dish.replace(/[^\p{L}\p{N}._ -]/gu,"_")+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
@@ -3540,6 +3587,7 @@ async function load(){
     if(archived)await appendArchivedPlayer(i,row);
     if(!archived){const fallback=node("details");fallback.append(node("summary","Eksik eski MP4'ü arşivle"));const file=node("input");file.type="file";file.accept="video/mp4,.mp4";fallback.append(node("p","İndirme mevcut videoyu kurtaramazsa yalnızca orijinal MP4'ü yükleyin."),file,button("MP4 arşivle",async()=>{if(!file.files[0])throw Error("Orijinal MP4 dosyasını seçin.");const f=new FormData();f.append("video",file.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));row.append(fallback);}
    }else row.append(node("p","Sadece tarif yayınlandı; video iptal edildi."));
+   appendReelsPreparation(i,row);
    row.append(feedback);recent.append(row);
   }root.append(recent);
  }
@@ -3569,11 +3617,13 @@ async function loadArchive(){
   for(const i of data.items){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
    card.append(node("h4",i.country+" — "+i.dish),node("p",providerName(i.videoProvider)+" · "+i.date+" · "+stateLabel(i)));
+   if(i.recipeId){const idRow=node("p","Tarif ID: "+i.recipeId);idRow.style.fontWeight="700";card.append(idRow);}
+   else if(i.state==="video_approved")card.append(node("p","Yalnızca video onaylandı; tarif ID yok."));
    const feedback=node("p");feedback.dataset.actionFeedback="";card.append(feedback);
    if(i.localVideo){
     await appendArchivedPlayer(i,card,archiveUrls);
     const downloads=node("div");downloads.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
-    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı indir","jpg"]]){
+    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Kapak görseli indir (isteğe bağlı)","jpg"]]){
      if(suffix==="cover"&&!i.mediaAvailable)continue;
      downloads.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const link=node("a");link.href=u;link.download=i.id+"."+ext;link.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}));
     }card.append(downloads);
@@ -3582,6 +3632,7 @@ async function loadArchive(){
     const link=node("a","Orijinal videoyu aç");link.href=i.videoUrl;link.target="_blank";link.rel="noopener noreferrer";
     card.append(video,link,node("p","Eski sağlayıcı bağlantısının süresi dolmuş olabilir."));
    }else card.append(node("p","Video kaydı var, MP4 arşivi bulunamadı. Yeni üretim başlatılmadı."));
+   appendReelsPreparation(i,card,archiveUrls);
    archiveRows.append(card);
   }
   if(!data.items.length)archiveRows.append(node("p","Bu filtreye uygun video yok."));
@@ -3623,7 +3674,7 @@ function startChatRequest(meals){
  const append=Boolean(current?.items.length);
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
  const mealText="Kesin yemek listesi (her satır için tam bir farklı yemek, ülke ve tür eşleşmesini değiştirme): "+meals.map((m,i)=>(i+1)+". "+countryNames.of(m.country)+" ("+m.country+") — "+m.type).join("; ");
- const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yeni mutfak standardı zorunlu: JSON köküne kitchenStandard:1 ekle (version:1 ve 43 sütun değişmeden). SETTING bölümüne şu İngilizce metni aynen ekle: A premium contemporary, fully equipped working kitchen with rich visual depth behind the chef: sleek cabinetry, illuminated open shelves with modern ceramic bowls and glasses, stainless-steel pans, neat utensils, unlabelled spice jars, modern cutting boards, integrated ovens, induction hob and stylish extractor hood. Visually abundant but organized, spotless, realistic and functional. Soft natural side light and subtle warm under-cabinet LEDs. Keep this modern kitchen clearly visible and unchanged from 0.0–6.0s. NEGATIVE PROMPT bölümüne şu metni aynen ekle: No bare painted wall, empty minimalist backdrop, blank studio, rustic farmhouse, vintage or traditional kitchen decor, antique copper displays, missing appliances, changing background, readable labels or excess people. Son 2 saniyede sadece bitmiş yemek görünür; şef ve arka plan değil. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
+ const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yeni mutfak standardı zorunlu: JSON köküne kitchenStandard:2 ekle (version:1 ve 43 sütun değişmeden). SETTING bölümüne şu İngilizce metni aynen ekle: A premium contemporary, fully equipped working kitchen with rich visual depth behind the chef: sleek cabinetry, illuminated open shelves with modern ceramic bowls and glasses, stainless-steel pans, neat utensils, unlabelled spice jars, modern cutting boards, integrated ovens, induction hob and stylish extractor hood. Visually abundant but organized, spotless, realistic and functional. Soft natural side light and subtle warm under-cabinet LEDs. Keep this modern kitchen clearly visible and unchanged from 0.0–6.0s. NEGATIVE PROMPT bölümüne şu metni aynen ekle: No bare painted wall, empty minimalist backdrop, blank studio, rustic farmhouse, vintage or traditional kitchen decor, antique copper displays, missing appliances, changing background, readable labels or excess people. BRANDING bölümüne şu metni aynen ekle: Use Image 1 only as the original logo reference. The Nili’s Kitchen logo appears exactly once in the entire scene, stitched only on the chef's white jacket on the left chest. Chef's name on right chest and country flag on right upper sleeve only. When the chef is out of frame, the logo is absent. No logo in the final dish-only 6.0–8.0s shot. NEGATIVE PROMPT bölümüne ayrıca şu metni aynen ekle: No logo on walls, cabinets, countertops, utensils, appliances, plates, food, apron, background, captions, overlays, watermarks or closing frame. No second logo or extra branding. Son 2 saniyede sadece bitmiş yemek görünür; şef, logo ve arka plan değil. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
  const task=bridge?.enabled?baseTask+" Hazırladığın gerçek yemeklerin adlarını ve görsellerini göster; her yemeğin yanında varsayılan olarak boş, birbirinden bağımsız seçim kutusu ve altta seçilen sayısını gösteren ‘Seçilen yemekleri GitHub’a aktar’ tuşu sun. Hiç seçim yoksa tuş devre dışı olsun. Bu tuş, seçili yemeklerin tam adlarını ve paket tarihini içeren yeni açık aktarım onayı mesajı göndermeli; arayüz mümkün değilse sadece seçili yemeklerin numaralarıyla yazılı onay iste. Ben açıkça onay vermeden hiçbir aktarım yapma. Onay sonrası yalnız seçtiğim yemekleri özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki eşleşen fotoğrafları aktar; seçilmeyen yemekler ve fotoğraflar aktarılmayacak. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü, appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. Başarılı commit ve fotoğraf sayılarını doğrulayıp haber ver; Seedance veya yayın başlatma.":baseTask;
  showRequest(task,bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/");
 };

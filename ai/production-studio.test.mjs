@@ -379,7 +379,7 @@ test("Fast model dispatch is independent and uses the exact fast resource",async
 test("all-provider archive retains old completed videos without changing active list or starting production",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-all-video-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const file=path.join(dir,"state.json");
- const items=Array.from({length:15},(_,n)=>({id:"video-"+n,dish:"Dish "+n,country:n===0?"Brazil":"France",state:"published",videoProvider:["veo-fast","seedance","gemini","veo"][n%4],localVideo:n!==1,videoUrl:n===1?"https://example.com/video":undefined,completedAt:"2026-12-20T00:00:00Z",draft:{secret:"not returned"}}));
+ const items=Array.from({length:15},(_,n)=>({id:"video-"+n,dish:"Dish "+n,country:n===0?"Brazil":"France",state:"published",videoProvider:["veo-fast","seedance","gemini","veo"][n%4],localVideo:n!==1,videoUrl:n===1?"https://example.com/video":undefined,completedAt:"2026-12-20T00:00:00Z",publication:n===0?{recipeId:"NK-000123",id:"internal"}:undefined,draft:{secret:"not returned"}}));
  items.push({id:"cancelled",state:"published",videoCancelled:true,localVideo:true},{id:"pending",state:"proposed"});
  fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-20",items}]}));
  const {studio,counts}=fixture(t,{file,videoMedia:{status:id=>({video:id!=="video-2",cover:id!=="video-3"})}});
@@ -387,8 +387,22 @@ test("all-provider archive retains old completed videos without changing active 
  const all=studio.videoArchive();assert.equal(all.total,15);assert.equal(all.items.length,12);assert.equal(all.pages,2);
  assert.equal(studio.videoArchive({page:2}).items.length,3);
  const fast=studio.videoArchive({provider:"veo-fast"});assert.equal(fast.total,4);assert(fast.items.every(i=>i.videoProvider==="veo-fast"));
- const brazil=studio.videoArchive({query:"BRAZIL"});assert.equal(brazil.total,1);assert.equal(brazil.items[0].id,"video-0");assert.equal(brazil.items[0].draft,undefined);
+ const brazil=studio.videoArchive({query:"BRAZIL"});assert.equal(brazil.total,1);assert.equal(brazil.items[0].id,"video-0");assert.equal(brazil.items[0].draft,undefined);assert.equal(brazil.items[0].recipeId,"NK-000123");assert.equal(brazil.items[0].publication,undefined);
  const missing=studio.videoArchive({query:"Dish 2"}).items[0];assert.equal(missing.localVideo,false);
  const remote=studio.videoArchive({query:"Dish 1",provider:"seedance"}).items.find(i=>i.id==="video-1");assert.equal(remote.videoUrl,"https://example.com/video");assert.equal(remote.localVideo,false);
  assert.throws(()=>studio.videoArchive({provider:"anything"}));assert.deepEqual(counts(),{submissions:0,published:0});
+});
+
+test("Reels preparation caption is exact and manual Instagram tracking does not publish or generate",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-reels-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json"),id="cartola";
+ fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-24",items:[{id,dish:"Cartola",country:"Brazil",state:"published",videoProvider:"veo-fast",localVideo:true,publication:{recipeId:"NK-001690"},draft:{socialTitle:"Cartola",socialDescription:"Golden bananas and cheese.",hashtags:["#Brazil","#Cartola","#Dessert","#Banana","#NilisKitchen"]}}]}]}));
+ const {studio,counts}=fixture(t,{file,videoMedia:{status:()=>({video:true,cover:true})}});
+ const caption=studio.videoArchive().items[0].reelsCaption;
+ assert.equal(caption,"Cartola\n\nGolden bananas and cheese.\n\n#Brazil #Cartola #Dessert #Banana #NilisKitchen");
+ const marked=await studio.markInstagramPublished(id,true);assert.ok(marked.instagramPublishedAt);assert.equal(studio.videoArchive().items[0].instagramPublishedAt,marked.instagramPublishedAt);
+ assert.equal((await studio.markInstagramPublished(id,true)).instagramPublishedAt,marked.instagramPublishedAt);
+ assert.equal((await studio.markInstagramPublished(id,false)).instagramPublishedAt,null);
+ assert.equal(studio.videoArchive().items[0].recipeId,"NK-001690");assert.deepEqual(counts(),{submissions:0,published:0});
+ await assert.rejects(studio.markInstagramPublished(id,"true"));
 });
