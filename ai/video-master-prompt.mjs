@@ -2,8 +2,8 @@
 // Content quality and visual brand fidelity still require explicit human review.
 const sections=["CHEF — MANDATORY","FORMAT","SETTING","INGREDIENTS","TIMELINE","CONTINUITY","PHYSICAL REALISM","AUTHENTICITY","BRANDING","NEGATIVE PROMPT","AUDIO","FINAL FRAME"];
 // Version 1 setting contract, required for newly marked Chat packages and newly generated editor prompts.
-export const KITCHEN_SETTING="A real, fully equipped, warmly lit working kitchen with visible depth behind the chef: cabinetry, open shelves with ceramic bowls, stainless or copper cookware, neatly stored utensils, spice jars without labels, chopping boards, stovetop and extractor hood. The complete kitchen remains visible and unchanged from 0.0–6.0s; never frame the chef against an empty wall. Clean, organized and authentic to the dish's region; soft side light, natural colors.";
-export const KITCHEN_NEGATIVE="No empty painted wall, bare backdrop, minimalist empty set, blank studio, fake kitchen, missing kitchen equipment, changing background or readable labels.";
+export const KITCHEN_SETTING="A premium contemporary, fully equipped working kitchen with rich visual depth behind the chef: sleek cabinetry, illuminated open shelves with modern ceramic bowls and glasses, stainless-steel pans, neat utensils, unlabelled spice jars, modern cutting boards, integrated ovens, induction hob and stylish extractor hood. Visually abundant but organized, spotless, realistic and functional. Soft natural side light and subtle warm under-cabinet LEDs. Keep this modern kitchen clearly visible and unchanged from 0.0–6.0s.";
+export const KITCHEN_NEGATIVE="No bare painted wall, empty minimalist backdrop, blank studio, rustic farmhouse, vintage or traditional kitchen decor, antique copper displays, missing appliances, changing background, readable labels or excess people.";
 function sectionBody(prompt,name){
  const start=prompt.indexOf(name+":");
  if(start<0)return "";
