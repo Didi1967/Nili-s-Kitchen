@@ -102,3 +102,5 @@
 - Not deployed. Runtime Drive ID and read-only deployment preflight required; no live Drive mutation performed in development.
 
 - Live baseline reconciled: supplied unified diff recreated server.js `3720bd2f980c0bfd513a506d00723da440045cb3` and validator `ee2d5329b62f041ae5bce8f7f071956dde031073` exactly; preserved localization, backup retention, and existing Excel Python runtime. Candidate server `3839b73dc71df84be6d69792b1930c56c9336c96` contains only Drive integration changes relative to confirmed live server. Guarded `scripts/install-drive-excel.py` prechecks exact local and immutable payload hashes, canonical Drive ID and checksum, PM2/API health, tests, and installs with backup/rollback. No live deployment performed yet.
+
+- Live rclone precheck confirmed canonical ID and lowercase `Hashes.md5`. Updated runtime and installer to accept lowercase/uppercase validated MD5; actual-shape regression and uppercase compatibility pass (5/5). Precheck stopped safely before any deployment.

@@ -5,6 +5,10 @@ import {readFile} from "node:fs/promises";
 const run=promisify(execFile);
 const MAIN="nilis-kitchen-recipes.xlsx";
 const ARCHIVE=/^nilis-kitchen-recipes_(\d{4}-\d{2}-\d{2})_(\d{4})\.xlsx$/;
+function md5(file){
+ const hash=String(file?.Hashes?.md5 ?? file?.Hashes?.MD5 ?? "").toLowerCase();
+ return /^[a-f0-9]{32}$/.test(hash)?hash:null;
+}
 function localDate(date){
  const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date).map(p=>[p.type,p.value]));
  return parts.year+"-"+parts.month+"-"+parts.day;
@@ -19,7 +23,7 @@ export function createDriveExcelSync({config,folderId,fileId,execute=run,now=()=
  async function list(){return JSON.parse(await command("lsjson","nilidrive:","--files-only","--max-depth","1","--hash"));}
  function canonical(files){
   const matches=files.filter(f=>f.Name===MAIN);
-  if(matches.length!==1||matches[0].ID!==fileId||!matches[0].Hashes?.MD5)throw new Error("Canonical Drive file identity or hash mismatch");
+  if(matches.length!==1||matches[0].ID!==fileId||!md5(matches[0]))throw new Error("Canonical Drive file identity or hash mismatch");
   return matches[0];
  }
  async function cleanup(files){
@@ -44,18 +48,18 @@ export function createDriveExcelSync({config,folderId,fileId,execute=run,now=()=
   const current=canonical(files);
   const date=localDate(now());
   let archive=null;
-  if(current.Hashes.MD5!==hash){
+  if(md5(current)!==hash){
    const seq=1+Math.max(0,...files.map(f=>ARCHIVE.exec(f.Name)).filter(m=>m&&m[1]===date).map(m=>Number(m[2])));
    if(seq>9999)throw new Error("Archive sequence exhausted");
    archive="nilis-kitchen-recipes_"+date+"_"+String(seq).padStart(4,"0")+".xlsx";
    await command("copyto",file,"nilidrive:"+archive,"--immutable","--checksum");
    files=await list();
    const matches=files.filter(f=>f.Name===archive);
-   if(matches.length!==1||matches[0].Hashes?.MD5!==hash||matches[0].ID===fileId)throw new Error("Archive verification failed");
-   if(canonical(files).Hashes.MD5!==current.Hashes.MD5)throw new Error("Canonical Drive file changed during export");
+   if(matches.length!==1||md5(matches[0])!==hash||matches[0].ID===fileId)throw new Error("Archive verification failed");
+   if(md5(canonical(files))!==md5(current))throw new Error("Canonical Drive file changed during export");
    await command("copyto",file,"nilidrive:"+MAIN,"--checksum");
    files=await list();
-   if(canonical(files).Hashes.MD5!==hash)throw new Error("Canonical checksum mismatch");
+   if(md5(canonical(files))!==hash)throw new Error("Canonical checksum mismatch");
   }
   return {archive,unchanged:archive===null,removed:await cleanup(files)};
  }

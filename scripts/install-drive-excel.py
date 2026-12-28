@@ -19,9 +19,9 @@ REPO = "https://raw.githubusercontent.com/Didi1967/Nili-s-Kitchen/"
 LIVE_SERVER = "3720bd2f980c0bfd513a506d00723da440045cb3"
 PAYLOAD = {
     "server.js": "3839b73dc71df84be6d69792b1930c56c9336c96",
-    "ai/drive-excel-sync.mjs": "ab42f8b84378ee722d02dccff1442085e6f2e5e8",
+    "ai/drive-excel-sync.mjs": "cb603a9758d086854219c6b24534a77ecd1c562f",
     "card-localization-validation.mjs": "ee2d5329b62f041ae5bce8f7f071956dde031073",
-    "tests/drive-excel-sync.test.mjs": "52e6eddd12d43a9184dd2013d8ddb3040f2b5f22",
+    "tests/drive-excel-sync.test.mjs": "1cff07891ed51347e0da38cfe148e41504c04cfc",
 }
 APP = Path("/opt/projects/niliskitchen").resolve()
 NAME = "niliskitchen-api"
@@ -43,6 +43,11 @@ def run(args, timeout=60, cwd=APP):
     if result.returncode:
         fail(f"{args[0]} failed (exit {result.returncode})")
     return result.stdout
+
+def remote_md5(item):
+    hashes=item.get("Hashes",{})
+    candidate=str(hashes.get("md5") or hashes.get("MD5") or "").lower()
+    return candidate if re.fullmatch(r"[a-f0-9]{32}",candidate) else None
 
 def pm2_info():
     matches = [p for p in json.loads(run(["pm2","jlist"])) if p.get("name")==NAME]
@@ -130,7 +135,7 @@ def main():
     files=json.loads(run(["rclone","--config",str(CONFIG),"--drive-root-folder-id",args.folder_id,
                           "lsjson","nilidrive:","--files-only","--max-depth","1","--hash"],timeout=90))
     canonical=[item for item in files if item.get("Name")==MAIN]
-    if len(canonical)!=1 or canonical[0].get("ID")!=args.file_id or not canonical[0].get("Hashes",{}).get("MD5"):
+    if len(canonical)!=1 or canonical[0].get("ID")!=args.file_id or not remote_md5(canonical[0]):
         fail("Canonical Drive identity or checksum mismatch")
     print("DRIVE ID AND CHECKSUM: OK",flush=True)
     with tempfile.TemporaryDirectory(prefix="nili-drive-stage-") as tmp:
@@ -146,7 +151,7 @@ def main():
         run(["node","--check",str(stage/"server.mjs")],cwd=stage)
         run(["node","--check",str(stage/"card-localization-validation.mjs")],cwd=stage)
         run(["node","--test",str(stage/"tests/drive-excel-sync.test.mjs")],cwd=stage)
-        print("PAYLOAD AND 4 DRIVE TESTS: OK",flush=True)
+        print("PAYLOAD AND 5 DRIVE TESTS: OK",flush=True)
         if not args.apply:
             print("PRECHECK OK — no live files or Drive data changed")
             return
