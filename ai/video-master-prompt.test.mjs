@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {KITCHEN_SETTING,KITCHEN_NEGATIVE,validateMasterPrompt,validateKitchenSetting} from "./video-master-prompt.mjs";
+import {validateChatPackage,CHAT_FIELDS} from "./production-chat-package.mjs";
+const base="CHEF — MANDATORY:\n30–35 female chef. Image 1 logo left chest, name right chest, flag right upper sleeve. Head completely uncovered, hair tied back, short nails, no nail polish, natural makeup, no headscarf.\nFORMAT:\n8-second 9:16\nSETTING:\n";
+const tail="\nINGREDIENTS:\nFood.\nTIMELINE:\n6.0–8.0s finished dish.\nCONTINUITY:\nSame ingredients.\nPHYSICAL REALISM:\nRealistic.\nAUTHENTICITY:\nRegional.\nBRANDING:\nLogo once.\nNEGATIVE PROMPT:\n";
+const last="\nAUDIO:\nNatural.\nFINAL FRAME:\nImage 2 finished dish. ";
+const prompt=(setting,negative)=>(base+setting+tail+negative+last).padEnd(4700,"x");
+test("new kitchen contract requires exact positive and negative blocks in their own sections; legacy remains compatible",()=>{
+ const good=prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE),old=prompt("Painted wall","No other text");
+ assert.equal(validateMasterPrompt(good,{photoRequired:true,kitchenRequired:true}),good);
+ assert.equal(validateMasterPrompt(old,{photoRequired:true}),old);
+ assert.throws(()=>validateMasterPrompt(old,{photoRequired:true,kitchenRequired:true}),/Full kitchen setting required/);
+ assert.throws(()=>validateKitchenSetting(prompt(KITCHEN_NEGATIVE,KITCHEN_SETTING)),/Full kitchen setting required/);
+});
+test("marked new Chat packages reject blank walls, legacy packages still import",()=>{
+ const make=videoPrompt=>({version:1,items:[{dish:"Cartola",country:"Brazil",countryCode:"BR",photoFile:"cartola.jpg",preview:{description:"Dish",ingredients:"Banana",regionalNote:"Regional"},draft:{...Object.fromEntries(CHAT_FIELDS.map(k=>[k,"Content"])),Zorluk:"Orta",socialTitle:"Title",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]},videoPrompt}]});
+ const old=make(prompt("Bare wall","No extra people"));assert.equal(validateChatPackage(old).length,1);
+ assert.throws(()=>validateChatPackage({...old,kitchenStandard:1}),/Invalid ChatGPT package prompt/);
+ assert.equal(validateChatPackage({...make(prompt(KITCHEN_SETTING,KITCHEN_NEGATIVE)),kitchenStandard:1}).length,1);
+});
