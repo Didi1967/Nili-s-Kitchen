@@ -138,3 +138,5 @@
 
 - Reels preparation candidate: copy exact English title + description + five hashtags, download existing MP4 named by dish; no cover included in the Reels preparation action. User posts manually, then manually marks Instagram published (persisted, reversible). Versioned kitchenStandard:2 requires exact left-chest-only logo and negative blocks including no final frame logo. Version 1/legacy prompts remain compatible. No paid generation, Instagram publication or deployment.
  45/45 automated tests and five Admin inline script syntax checks passed; mobile download uses an explicit fallback link if automatic download is blocked. Awaiting live approval.
+
+- User approved Reels deployment. Guarded scripts/install-reels.py verifies complete known base releases (Veo, archive/kitchen, published-ID, or Reels), immutable payload, official logo, existing dependencies and idle submission state; backs up five backend modules and rolls back if health fails. 45/45 tests, release payload hashes, installer compilation and Admin syntax confirmed. Server precheck/apply and Bluehost upload pending; no live changes yet.
