@@ -3497,25 +3497,32 @@ const foodTypes=["Ana yemek","Çorba","Salata","Meze","Kahvaltı","Hamur işi","
 function buildSelection(){
  if(selection.childElementCount)return;
  selection.style.cssText="border:1px solid #ccc;border-radius:10px;padding:12px;margin:12px 0";
- const count=node("select");count.id="productionMealCount";count.setAttribute("aria-label","Yemek sayısı");for(let i=1;i<=30;i++){const o=node("option",String(i));o.value=String(i);count.append(o);}count.value="1";const countLabel=node("label","Yemek sayısı ");countLabel.append(count);selection.append(countLabel);
- const search=node("input");search.type="search";search.placeholder="Ülke ara";search.setAttribute("aria-label","Ülke ara");
- const countryBox=node("div");countryBox.style.cssText="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;max-height:220px;overflow:auto";
- function check(parent,name,value,group){const label=node("label");label.style.cssText="display:flex;align-items:center;gap:6px";const c=node("input");c.type="checkbox";c.name=group;c.value=value;label.append(c,node("span",name));parent.append(label);return label;}
- const rows=choices.map(x=>({name:x.name,row:check(countryBox,x.name,x.code,"productionCountry")}));
- search.oninput=()=>{const term=search.value.toLocaleLowerCase("tr");for(const x of rows)x.row.style.display=x.name.toLocaleLowerCase("tr").includes(term)?"flex":"none";};
- selection.append(node("h4","Ülkeler (seçilmezse fark etmez)"),search,countryBox,node("h4","Yemek türleri (seçilmezse fark etmez)"));
- const types=node("div");types.style.cssText="display:flex;flex-wrap:wrap;gap:10px";for(const t of foodTypes)check(types,t,t,"productionType");selection.append(types);
- const submit=node("button","İsteği hazırla");submit.type="button";submit.onclick=()=>{const n=Number(count.value),countries=[...selection.querySelectorAll('input[name="productionCountry"]:checked')].map(x=>x.value),types=[...selection.querySelectorAll('input[name="productionType"]:checked')].map(x=>x.value);if(countries.length>n){status.textContent="Seçilen ülke sayısı yemek sayısını aşamaz.";return;}startChatRequest(n,countries,types);};
- const close=node("button","Kapat");close.type="button";close.onclick=()=>{selection.hidden=true;};selection.append(submit,close);
+ const meals=[],heading=node("h4","Yeni yemek #1"),country=node("select"),type=node("select"),list=node("div");
+ function option(parent,label,value){const o=node("option",label);o.value=value;parent.append(o);}
+ option(country,"Ülke seçin","");for(const x of choices)option(country,x.name,x.code);
+ option(type,"Yemek türü seçin","");for(const t of foodTypes)option(type,t,t);
+ country.setAttribute("aria-label","Ülke");type.setAttribute("aria-label","Yemek türü");
+ const add=node("button","Kaydet ve sonraki yemeğe geç"),submit=node("button","İsteği hazırla"),close=node("button","Kapat");
+ for(const btn of [add,submit,close])btn.type="button";
+ function render(){
+  heading.textContent="Yeni yemek #"+(meals.length+1);
+  list.replaceChildren(node("h4","Üretilecek yemekler ("+meals.length+")"));
+  meals.forEach((m,i)=>{const row=node("div");row.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0";const del=node("button","Sil");del.type="button";del.onclick=()=>{meals.splice(i,1);render();};row.append(node("span",(i+1)+". "+countryNames.of(m.country)+" — "+m.type),del);list.append(row);});
+  add.disabled=meals.length>=30;submit.disabled=!meals.length;
+ }
+ add.onclick=()=>{if(!country.value||!type.value){status.textContent="Ülke ve yemek türü seçin.";return;}if(meals.length>=30)return;meals.push({country:country.value,type:type.value});country.value="";type.value="";status.textContent="Yemek kaydedildi.";render();};
+ submit.onclick=()=>{if(country.value||type.value){status.textContent="Önce seçili yemeği kaydedin veya seçimleri temizleyin.";return;}if(meals.length)startChatRequest(meals.slice());};
+ close.onclick=()=>{selection.hidden=true;};
+ selection.append(heading,country,type,add,list,submit,close);render();
 }
 el("productionChatRequest").onclick=()=>{buildSelection();selection.hidden=!selection.hidden;};
-function startChatRequest(count,countries,types){
+function startChatRequest(meals){
+ const count=meals.length;
  const date=almatyDate(),current=latestData?.batches.find(b=>b.date===date),bridge=latestData?.bridge;
  const append=Boolean(current?.items.length);
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
- const countryText=countries.length?"Seçilen ülkeler: "+countries.map(code=>countryNames.of(code)+" ("+code+")").join(", ")+". Her seçilen ülkeden en az bir yemek, kalanlar seçilen ülkelerden olabilir.":"Ülke serbest; mümkün olduğunca farklı ülkeler";
- const typeText=types.length?"Seçilen türler: "+types.join(", ")+". Her türü en az bir kez kapsa.":"Yemek türü serbest";
- const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+countryText+"; "+typeText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
+ const mealText="Kesin yemek listesi (her satır için tam bir farklı yemek, ülke ve tür eşleşmesini değiştirme): "+meals.map((m,i)=>(i+1)+". "+countryNames.of(m.country)+" ("+m.country+") — "+m.type).join("; ");
+ const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
  const task=bridge?.enabled?baseTask+" Ben OK demeden hiçbir aktarım yapma. OK sonrası yalnızca özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki "+count+" eşleşen fotoğrafı aktar. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü. "+(append?"appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. ":"")+"Seedance veya yayın başlatma.":baseTask;
  showRequest(task,bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/");
 };
