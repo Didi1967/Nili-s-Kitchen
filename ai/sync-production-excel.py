@@ -2,7 +2,12 @@
 """Append published production rows to only the existing 43-column intake sheet.
 All non-target ZIP members are copied exactly; the original workbook is backed up.
 """
-import copy, hashlib, io, json, os, pathlib, posixpath, re, sys, tempfile, uuid, zipfile
+import copy, hashlib, io, json, os, pathlib, posixpath, re, sys, tempfile, uuid, zipfile, signal
+
+def interrupted(signum, frame):
+    raise InterruptedError("Excel sync interrupted")
+
+signal.signal(signal.SIGTERM, interrupted)
 from xml.etree import ElementTree as ET
 from xml.sax.saxutils import escape
 from openpyxl import load_workbook
