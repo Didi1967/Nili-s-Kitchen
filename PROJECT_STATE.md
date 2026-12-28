@@ -129,3 +129,5 @@
  - Validation: 35 studio/master-prompt tests plus 8 bridge/integration tests passed; Admin and new modules syntax passed. Versioned rule rejects marked new prompts missing either exact kitchen block. Existing legacy packs remain compatible.
 
 - User clarification: contemporary premium, visually abundant equipment-filled kitchen only; no classical, rustic, farmhouse or vintage decor. Preserve visual depth, modern cabinetry, integrated appliances, shelves and tasteful lighting. No extra people.
+
+- User approved combined archive + modern kitchen deployment. Guarded installer scripts/install-archive-kitchen.py checks immutable live base and payload, runs 43 tests, backs up changed backend files and rolls back if health fails. Does not change .env, production data, media, or initiate a paid call. Awaiting actual server apply and Bluehost Admin upload.
