@@ -3,9 +3,13 @@ import {promisify} from "node:util";
 import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 const run=promisify(execFile);
+const MAIN="nilis-kitchen-recipes.xlsx";
+const ARCHIVE=/^nilis-kitchen-recipes_(\d{4}-\d{2}-\d{2})_(\d{4})\.xlsx$/;
+function localDate(date){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date).map(p=>[p.type,p.value]));
+ return parts.year+"-"+parts.month+"-"+parts.day;
+}
 export function createDriveExcelSync({config,folderId,fileId,execute=run,now=()=>new Date()}){
- const main="nilis-kitchen-recipes.xlsx";
- const pattern=/^nilis-kitchen-recipes_(\d{4}-\d{2}-\d{2})_(\d{4})\.xlsx$/;
  let pending;
  async function command(...args){
   if(!config||!folderId||!fileId)throw new Error("Drive configuration missing");
@@ -14,34 +18,51 @@ export function createDriveExcelSync({config,folderId,fileId,execute=run,now=()=
  }
  async function list(){return JSON.parse(await command("lsjson","nilidrive:","--files-only","--max-depth","1","--hash"));}
  function canonical(files){
-  const matches=files.filter(f=>f.Name===main);
-  if(matches.length!==1||matches[0].ID!==fileId)throw new Error("Canonical Drive file identity mismatch");
+  const matches=files.filter(f=>f.Name===MAIN);
+  if(matches.length!==1||matches[0].ID!==fileId||!matches[0].Hashes?.MD5)throw new Error("Canonical Drive file identity or hash mismatch");
   return matches[0];
+ }
+ async function cleanup(files){
+  canonical(files);
+  const cutoff=now().getTime()-7*86400000;
+  let removed=0;
+  for(const f of files){
+   const match=ARCHIVE.exec(f.Name);
+   if(!match||!f.ID||f.ID===fileId||!Number.isFinite(Date.parse(f.ModTime))||Date.parse(f.ModTime)>cutoff||match[1]>localDate(new Date(cutoff)))continue;
+   const fresh=await list();
+   canonical(fresh);
+   const exact=fresh.filter(x=>x.Name===f.Name);
+   if(exact.length!==1||exact[0].ID!==f.ID||exact[0].ModTime!==f.ModTime)continue;
+   await command("deletefile","nilidrive:"+f.Name,"--drive-use-trash=true");
+   removed++;
+  }
+  return removed;
  }
  async function sync(file){
   const hash=createHash("md5").update(await readFile(file)).digest("hex");
   let files=await list();
   const current=canonical(files);
-  const date= new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).format(now());
+  const date=localDate(now());
   let archive=null;
-  if(current.Hashes?.MD5!==hash){
-   const seq=1+Math.max(0,...files.map(f=>pattern.exec(f.Name)).filter(m=>m&&m[1]===date).map(m=>Number(m[2])));
+  if(current.Hashes.MD5!==hash){
+   const seq=1+Math.max(0,...files.map(f=>ARCHIVE.exec(f.Name)).filter(m=>m&&m[1]===date).map(m=>Number(m[2])));
    if(seq>9999)throw new Error("Archive sequence exhausted");
    archive="nilis-kitchen-recipes_"+date+"_"+String(seq).padStart(4,"0")+".xlsx";
    await command("copyto",file,"nilidrive:"+archive,"--immutable","--checksum");
    files=await list();
-   if(!files.some(f=>f.Name===archive&&f.Hashes?.MD5===hash))throw new Error("Archive verification failed");
-   canonical(files);
-   await command("copyto",file,"nilidrive:"+main,"--checksum");
+   const matches=files.filter(f=>f.Name===archive);
+   if(matches.length!==1||matches[0].Hashes?.MD5!==hash||matches[0].ID===fileId)throw new Error("Archive verification failed");
+   if(canonical(files).Hashes.MD5!==current.Hashes.MD5)throw new Error("Canonical Drive file changed during export");
+   await command("copyto",file,"nilidrive:"+MAIN,"--checksum");
    files=await list();
-   if(canonical(files).Hashes?.MD5!==hash)throw new Error("Canonical checksum mismatch");
+   if(canonical(files).Hashes.MD5!==hash)throw new Error("Canonical checksum mismatch");
   }
-  const cutoff=new Date(Date.parse(date+"T00:00:00Z")-7*86400000).toISOString().slice(0,10);
-  for(const f of files){
-   const match=pattern.exec(f.Name);
-   if(match&&match[1]<cutoff&&f.ID!==fileId)await command("deletefile","nilidrive:"+f.Name,"--drive-use-trash=true");
-  }
-  return {archive,unchanged:archive===null};
+  return {archive,unchanged:archive===null,removed:await cleanup(files)};
  }
- return {sync(file){if(pending)return pending;pending=sync(file).finally(()=>{pending=null;});return pending;}};
+ function exclusive(work){
+  if(pending)return pending;
+  pending=work().finally(()=>{pending=null;});
+  return pending;
+ }
+ return {sync(file){return exclusive(()=>sync(file));},cleanup(){return exclusive(async()=>({unchanged:true,removed:await cleanup(await list())}));}};
 }

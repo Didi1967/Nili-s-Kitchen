@@ -7275,10 +7275,8 @@ app.post("/admin/send-mail", async (req, res) => {
   }
 });
 
-async function buildProfessionalExcel(req) {
-  let temporaryFile;
-  try {
-    const recipes = sequentialApprovedRecipes(readApprovedRecipes())
+function professionalExcelRecipes(req) {
+    return sequentialApprovedRecipes(readApprovedRecipes())
       .filter(({ recipe }) => approvedManagementState(recipe) === "published")
       .map(({ recipe, displayRecipeId }) => ({
         nk: displayRecipeId,
@@ -7290,6 +7288,10 @@ async function buildProfessionalExcel(req) {
         photo: recipeMediaValues(recipe, req)[0] || "",
         tags: Array.isArray(recipe.tags) ? recipe.tags.join(", ") : recipe.tags || ""
       }));
+}
+async function buildProfessionalExcel(req, recipes=professionalExcelRecipes(req)) {
+  let temporaryFile;
+  try {
     const directory = path.join(protectedDataRoot, "excel-exports");
     await fs.promises.mkdir(directory, { recursive: true });
     const filename = `NILIS_PROFESYONEL_${safeBackupTimestamp()}_${backupId()}.xlsx`;
@@ -7323,25 +7325,43 @@ app.get("/admin/export-recipes", async (req,res)=>{
 });
 const driveExcelEnabled=process.env.NILI_DRIVE_EXCEL_ENABLED==="true";
 const driveExcel=createDriveExcelSync({config:process.env.NILI_DRIVE_CONFIG,folderId:process.env.NILI_DRIVE_FOLDER_ID,fileId:process.env.NILI_DRIVE_FILE_ID});
+const driveRecipeFields=["prepTimeText","prepTime","cookTimeText","type","cuisine","servings","seoTitle","seoDescription","originalTitle","descriptionTr","slug","relatedCountryRegion","region","kitchen","passiveTimeText","temperatureText","difficulty","allergens","sourceUrl","editorialStatus","verificationStatus","cardSummary","cardIngredients","cardSteps","ebookIntro","donenessControl","recipeCardUrl","ebookImageUrl","imageAltText","editorDecision","editorNote","tip","servingSuggestion","storageSuggestion","alternativeIngredients","cultureOrigin","verificationSource"];
 let driveExportPending,driveLastFingerprint;
+let driveState={state:"idle"};
 function syncDriveExcel(force=false){
  if(!driveExcelEnabled)throw new Error("Drive eşitleme etkin değil.");
  if(driveExportPending)return driveExportPending;
+ driveState={state:"running",startedAt:Date.now()};
  driveExportPending=(async()=>{
-  const fingerprint=crypto.createHash("sha256").update(JSON.stringify(readApprovedRecipes().filter(r=>approvedManagementState(r)==="published"))).digest("hex");
+  const req={protocol:"https"};
+  const recipes=professionalExcelRecipes(req);
+  const fingerprint=crypto.createHash("sha256").update(JSON.stringify(recipes.map(({recipe,...item})=>({...item,recipe:Object.fromEntries(driveRecipeFields.map(k=>[k,recipe[k]]))})))).digest("hex");
   const masterStat=await fs.promises.stat(professionalExcelMasterFile);
-  const key=fingerprint+":"+masterStat.mtimeMs;
-  if(!force&&driveLastFingerprint===key)return {unchanged:true};
-  const {output}=await buildProfessionalExcel({protocol:"https"});
-  const result=await driveExcel.sync(output);
-  driveLastFingerprint=key;
+  const key=fingerprint+":"+masterStat.mtimeMs+":"+masterStat.size;
+  if(!force&&driveLastFingerprint===key)return driveExcel.cleanup();
+  const {output}=await buildProfessionalExcel(req,recipes);
+  try{
+   const result=await driveExcel.sync(output);
+   driveLastFingerprint=key;
+   return result;
+  }finally{await fs.promises.rm(output,{force:true}).catch(()=>{});}
+ })().then(result=>{
+  driveState={...driveState,state:"done",finishedAt:Date.now(),...result};
   return result;
- })().finally(()=>{driveExportPending=null;});
+ },error=>{
+  driveState={...driveState,state:"error",finishedAt:Date.now()};
+  throw error;
+ }).finally(()=>{driveExportPending=null;});
  return driveExportPending;
 }
-app.post("/admin/save-excel-drive",async(req,res)=>{
- try{return res.json({success:true,...await syncDriveExcel(true)});}
- catch(error){console.error("DRIVE EXCEL:",error.message);return res.status(503).json({success:false,error:"Drive eşitleme tamamlanamadı; sunucu kaydını kontrol edin."});}
+app.get("/admin/save-excel-drive",(req,res)=>{
+ res.setHeader("Cache-Control","private, no-store");
+ return res.json({success:true,enabled:driveExcelEnabled,...driveState});
+});
+app.post("/admin/save-excel-drive",(req,res)=>{
+ if(!driveExcelEnabled)return res.status(503).json({success:false,error:"Drive eşitleme etkin değil."});
+ syncDriveExcel(true).catch(error=>console.error("DRIVE EXCEL:",error.message));
+ return res.status(202).json({success:true,...driveState});
 });
 if(driveExcelEnabled){
  const tick=()=>Promise.resolve().then(()=>syncDriveExcel()).catch(error=>console.error("DRIVE EXCEL:",error.message));

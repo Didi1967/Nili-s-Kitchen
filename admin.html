@@ -958,6 +958,8 @@ body {
           <input id="recipeImportSheet" type="text" value="Sisteme Aktarım" placeholder="Sheet adı (boşsa tüm sheetler)">
           <button type="button" onclick="importRecipesFromExcel()" data-i18n="importButton">İçe aktar</button>
           <button type="button" onclick="downloadRecipeMasterExcel(this)" data-i18n="exportButton">Güncel ana Excel'i indir</button>
+          <button type="button" onclick="saveRecipeMasterDrive(this)" data-i18n="driveExportButton">Drive’a kaydet</button>
+          <p id="driveExcelStatus" role="status" aria-live="polite"></p>
         </div>
         <div class="admin-import-photo-box">
           <label for="recipeImportPhotoFolder" data-i18n="importPhotoFolder">Fotoğraf klasörü (isteğe bağlı)</label>
@@ -1146,6 +1148,7 @@ const adminTexts = {
     importDesc:"Imported recipes are not published immediately; they are added to the pending review queue.",
     importButton:"Import",
     exportButton:"Download current master Excel",
+    driveExportButton:"Save to Drive",
     importSheetPlaceholder:"Sheet name: 1-100 (blank imports all sheets)",
     importChooseFile:"Please choose an Excel file first.",
     importPhotoFolder:"Photo folder (optional)",
@@ -1203,6 +1206,7 @@ const adminTexts = {
     importDesc:"Yüklenen tarifler direkt yayınlanmaz; bekleyen onay kuyruğuna eklenir.",
     importButton:"İçe aktar",
     exportButton:"Güncel ana Excel'i indir",
+    driveExportButton:"Drive’a kaydet",
     importSheetPlaceholder:"Sheet adı: 1-100 (boşsa tüm sheetler)",
     importChooseFile:"Önce bir Excel dosyası seç.",
     importPhotoFolder:"Fotoğraf klasörü (isteğe bağlı)",
@@ -2796,6 +2800,42 @@ async function downloadRecipeMasterExcel(button) {
     button.textContent = original;
     masterExcelDownloading = false;
   }
+}
+
+let driveExcelSaving=false;
+async function saveRecipeMasterDrive(button){
+ if(driveExcelSaving)return;
+ driveExcelSaving=true;
+ const tr=currentLang==="tr";
+ const status=document.getElementById("driveExcelStatus");
+ const original=button.textContent;
+ const url=`${API_BASE}/admin/save-excel-drive`;
+ button.disabled=true;
+ button.textContent=tr?"Drive’a kaydediliyor…":"Saving to Drive…";
+ let started=Date.now();
+ const progress=()=>{status.textContent=(tr?"Drive eşitleme çalışıyor: ":"Drive sync running: ")+Math.max(0,Math.floor((Date.now()-started)/1000))+" s";};
+ progress();
+ const timer=setInterval(progress,1000);
+ try{
+  const response=await adminFetch(url,{method:"POST"});
+  let data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"HTTP "+response.status);
+  started=data.startedAt||started;
+  let retries=0;
+  while(data.state==="running"){
+   await new Promise(resolve=>setTimeout(resolve,2500));
+   try{
+    const poll=await adminFetch(url);
+    if(poll.status===401)throw new Error("HTTP 401");
+    if(!poll.ok)throw new Error("HTTP "+poll.status);
+    data=await poll.json();
+    retries=0;
+   }catch(error){if(error.message==="HTTP 401"||++retries>=8)throw error;}
+  }
+  if(data.state!=="done")throw new Error(tr?"Sunucu işlemi tamamlayamadı.":"Server could not finish the operation.");
+  status.textContent=data.archive?(tr?"Drive’a kaydedildi: ":"Saved to Drive: ")+data.archive:(tr?"Drive güncel.":"Drive is up to date.");
+ }catch(error){status.textContent=(tr?"Drive durumu: ":"Drive status: ")+error.message;}
+ finally{clearInterval(timer);button.disabled=false;button.textContent=original;driveExcelSaving=false;}
 }
 
 async function uploadRecipeImportPhotos(files, status) {
