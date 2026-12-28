@@ -305,3 +305,73 @@ test("legacy published missing MP4 can be archived from original URL without gen
  await assert.rejects(studio.archiveVideo(id2),/Video archive required/);await studio.attachVideo(id2,Buffer.from("original"));
  assert.equal(studio.list().batches[0].items[1].state,"published");assert.deepEqual(studio.list().batches[0].items[1].publication,{recipeId:id2});assert.equal(uploads,2);assert.deepEqual(counts(),{submissions:0,published:0});
 });
+
+import {createVeo} from "./veo-client.mjs";
+import {createVideoQueue} from "./video-queue.mjs";
+test("Veo uses two ordered assets, one 8s vertical video, and inline MP4; disabled gate makes no request",async()=>{
+ const photo=Buffer.from([255,216,255,1]),png=Buffer.from("lossless PNG mock"),mp4=Buffer.from("0000ftypmock");
+ const operation="projects/nili-test/locations/us-central1/publishers/google/models/veo-3.1-generate-001/operations/job-1";
+ const calls=[];
+ const settings={project:"nili-test",sharp:()=>({png:()=>({toBuffer:async()=>png})}),getToken:async()=>"fake-token",fetchImpl:async(url,opts)=>{
+  calls.push({url,body:JSON.parse(opts.body),auth:opts.headers.Authorization});
+  const response=url.endsWith(":predictLongRunning")?{name:operation}:{name:operation,done:true,response:{videos:[{mimeType:"video/mp4",bytesBase64Encoded:mp4.toString("base64")}]}};
+  return new Response(JSON.stringify(response));
+ }};
+ const input={prompt:validMaster(),referencePhoto:photo};
+ await assert.rejects(createVeo({...settings,enabled:true}).submit(input),/not configured/);assert.equal(calls.length,0);
+ const veo=createVeo({...settings,enabled:true,paidApproved:true});
+ await assert.rejects(veo.submit({...input,referencePhoto:undefined}),/Invalid reference photo/);
+ assert.equal(calls.length,0);
+ const r=await veo.submit(input);assert.equal(r.id,operation);
+ assert.deepEqual(calls[0].body.parameters,{aspectRatio:"9:16",durationSeconds:8,sampleCount:1,resolution:"1080p",generateAudio:true,personGeneration:"allow_adult"});
+ assert.deepEqual(calls[0].body.instances[0].referenceImages.map(x=>x.image),[{bytesBase64Encoded:png.toString("base64"),mimeType:"image/png"},{bytesBase64Encoded:photo.toString("base64"),mimeType:"image/jpeg"}]);
+ assert.equal(calls[0].body.instances[0].prompt,input.prompt);assert.equal(calls[0].auth,"Bearer fake-token");
+ assert.deepEqual(await veo.status(operation),{status:"succeeded",videoBytes:mp4});assert.deepEqual(calls[1].body,{operationName:operation});
+ await assert.rejects(veo.status("projects/other/operations/evil"));assert.equal(calls.length,2);
+});
+test("Veo approval persists its own provider, auto archives only after polling, no publication until second approval",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-veo-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"queue.json"),archived=new Set();let configured=false,submits=0,polls=0,seed=0;
+ const veoProvider={configured:()=>configured,submit:async()=>{submits++;return {id:"op"};},status:async()=>++polls===1?{status:"running"}:{status:"succeeded",videoBytes:Buffer.from("mp4")}};
+ const options={file,provider:{configured:()=>true,submit:async()=>{seed++;throw Error("Wrong provider");}},veoProvider,referencePhoto:()=>Buffer.from("photo"),archiveVeo:async(id,bytes)=>{assert.equal(bytes.toString(),"mp4");archived.add(id);}};
+ let queue=createVideoQueue(options);
+ const {studio,counts}=fixture(t,{chatMode:true,queue,veoConfigured:()=>configured,photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,buffer)=>fs.writeFileSync(path.join(dir,id+".jpg"),buffer),videoMedia:{status:id=>({video:archived.has(id),cover:archived.has(id)}),videoPath:id=>id+".mp4",coverPath:id=>id+".jpg"}});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
+ const id=b.items[0].id;
+ await assert.rejects(studio.approveVeo(id),/Veo not configured/);await studio.tick();assert.equal(submits,0);
+ configured=true;await studio.approveVeo(id);await assert.rejects(studio.approveVeo(id));await studio.tick();
+ assert.equal(submits,1);assert.equal(seed,0);assert.equal(queue.list()[0].provider,"veo");
+ const reopened=createVideoQueue(options);assert.equal(reopened.list()[0].providerId,"op");
+ await studio.tick();assert.equal(studio.list().batches[0].items[0].state,"video");
+ await studio.tick();const item=studio.list().batches[0].items[0];
+ assert.equal(item.state,"review");assert.equal(item.localVideo,true);assert.equal(counts().published,0);
+ await studio.approveVideo(id);assert.equal(counts().published,1);assert.equal(submits,1);
+});
+test("Veo ambiguous submit stays uncertain and archive failure never becomes reviewable success",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-veo-queue-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ let submitCount=0,ambiguous=true;
+ const file=path.join(dir,"queue.json");
+ const options={file,provider:{configured:()=>true},veoProvider:{configured:()=>true,submit:async()=>{submitCount++;if(ambiguous)throw Error("timeout");return {id:"op"};},status:async()=>({status:"succeeded",videoBytes:Buffer.from("mp4")})},referencePhoto:()=>Buffer.from("photo"),archiveVeo:async()=>{throw Error("invalid geometry");}};
+ const q=createVideoQueue(options),referenceId="12345678-1234-1234-1234-123456789012";
+ const a=q.enqueue(validMaster(),{provider:"veo",referenceId});assert.equal((await q.submit(a.id)).state,"uncertain");
+ const restarted=createVideoQueue(options);await assert.rejects(restarted.submit(a.id));assert.equal(submitCount,1);
+ ambiguous=false;const b=restarted.enqueue(validMaster(),{provider:"veo",referenceId});await restarted.submit(b.id);const failed=await restarted.refresh(b.id);assert.equal(failed.state,"failed");assert.equal(failed.problem,"VEO_ARCHIVE_FAILED");
+ assert.equal(failed.archived,undefined);assert.equal(submitCount,2);
+});
+
+test("Fast model dispatch is independent and uses the exact fast resource",async t=>{
+ const photo=Buffer.from([255,216,255,1]),operation="projects/nili-test/locations/us-central1/publishers/google/models/veo-3.1-fast-generate-001/operations/fast-1";
+ const veoFast=createVeo({variant:"fast",enabled:true,paidApproved:true,project:"nili-test",sharp:()=>({png:()=>({toBuffer:async()=>Buffer.from("png")})}),getToken:async()=>"fake",fetchImpl:async(url,opts)=>{
+  assert.ok(url.includes("/veo-3.1-fast-generate-001:predictLongRunning"));
+  const body=JSON.parse(opts.body);assert.equal(body.parameters.aspectRatio,"9:16");assert.equal(body.parameters.resolution,"1080p");assert.equal(body.parameters.durationSeconds,8);assert.equal(body.instances[0].referenceImages.length,2);
+  return new Response(JSON.stringify({name:operation}));
+ }});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-veo-fast-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const q=createVideoQueue({file:path.join(dir,"queue.json"),provider:{configured:()=>true,submit:()=>{throw Error("wrong Seedance");}},veoProvider:{configured:()=>true,submit:()=>{throw Error("wrong standard");}},veoFastProvider:veoFast,archiveVeo:async()=>{},referencePhoto:()=>photo});
+ const {studio}=fixture(t,{queue:q,chatMode:true,veoConfigured:k=>k==="veo-fast",photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,bytes)=>fs.writeFileSync(path.join(dir,id+".jpg"),bytes)});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const batch=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,photo])),commit:"a".repeat(40)});
+ const id=batch.items[0].id;await assert.rejects(studio.approveVeo(id),/not configured/);
+ await studio.approveVeo(id,"veo-fast");await studio.tick();assert.equal(q.list()[0].provider,"veo-fast");assert.equal(q.list()[0].providerId,operation);assert.equal(q.list()[0].state,"submitted");
+});

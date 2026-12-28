@@ -108,3 +108,16 @@
 - 2026-12-28 live: user reported PRECHECK OK, APPLY OK, new Bluehost Admin installed, and authenticated Admin result `Saved to Drive: nilis-kitchen-recipes_2026-12-28_0001.xlsx`. Runtime signals success only after archive and canonical checksum/ID verification. Independent rclone listing also confirmed both canonical and numbered archive exist. Real seven-day expiry not yet observed; Drive tests passed 5/5. Deployed code ref 7317462d37b9e272ced27660639cea6c3a4504de. PR #11 remains separate from live deployment.
 
 - Manual bridge UX correction candidate: configured bridge's Admin button triggers immediate private-repository retry and polls state, disables duplicate clicks and displays elapsed/photo count. File chooser only for non-bridge chat mode. Generated ChatGPT requests now ask for independent unchecked dish selections and explicit subset upload confirmation; append only. No live rollout yet.
+
+## 2026-12-28 — Veo automatic video candidate
+- Separate `veo` choice, manual Gemini Plus and Seedance unchanged. Disabled by default; Google Cloud activation and paid call approval separate from deployment. No live calls or deployment performed.
+- Veo 3.1 GA, us-central1, two ordered asset images (official logo converted losslessly to PNG; approved JPEG dish), exact 8 s, 9:16, 1080p, one video; inline MP4, FFmpeg validation/cover, no automatic publishing. Provider operations persisted; ambiguous submit never automatically retried.
+- Setup requires Google Cloud project with Vertex AI API/billing and ADC (gcloud on service host). Set NILI_VEO_PROJECT, NILI_VEO_ENABLED=true and NILI_VEO_PAID_APPROVED=true only after explicit approval. Do not place credentials in GitHub. Google Cloud API billed separately from consumer Gemini Plus. Actual Google project access and billable end-to-end test remain pending.
+ - Validation: 31/31 production-studio tests passed (including three new mocked Veo tests), changed JavaScript and Admin inline scripts passed syntax checks. No paid calls.
+
+- Added explicit Veo 3.1 Fast choice (1080p, two asset references), independent persistent routing and retry; no premium fallback. Deployment requested; paid API stays disabled pending credentials and separate activation approval.
+ - Fast candidate: 32/32 studio tests and syntax checks passed; Google declares fixed quota support, project entitlement and final cost still need verification before enabling either Veo model.
+
+- Backend release 1028264: user reported APPLY OK, API HTTP 200. Google ADC and billing verified by user. First Cartola Fast test initiated by Admin; actual queue provider/result pending verification. Fixed misleading hard-coded Seedance progress labels in Admin only; no backend changes. Inline script syntax passed.
+
+- Admin archive player: existing local Veo/manual/Seedance MP4 now shown inline with cover (GET) and user-triggered playback (one cached MP4 GET); also in recent completed cards. No production submission or publication calls. Syntax and mocked playback test passed. User reports generated video; actual MP4 remains to be verified in live Admin.
