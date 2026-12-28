@@ -1,13 +1,24 @@
 import fs from "node:fs";
 import path from "node:path";
-import {execFileSync} from "node:child_process";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
+const runFile=promisify(execFile);
+async function executeAsync(file,args,options){
+ const {input,stdio,...opts}=options;
+ const task=runFile(file,args,opts);
+ task.child.stdin.on("error",()=>{});
+ task.child.stdin.end(input);
+ return (await task).stdout;
+}
 import {fileURLToPath} from "node:url";
 import {HEADERS,professionalRow} from "./professional-recipe.mjs";
 const script=fileURLToPath(new URL("./sync-production-excel.py",import.meta.url));
-export function createProductionExcelSync({masterFile,privateDir,studio,readApproved,execute=execFileSync,clock=()=>Date.now()}){
+export function createProductionExcelSync({masterFile,privateDir,studio,readApproved,execute=executeAsync,clock=()=>Date.now()}){
  let status={state:"waiting"},signature="",nextAttempt=0;
- const sync=()=>{
-  if(clock()<nextAttempt)return status;
+ let running=false;
+ const sync=async()=>{
+  if(running||clock()<nextAttempt)return status;
+  running=true;
   try{
    const items=studio.list().batches.flatMap(b=>b.items).filter(i=>i.state==="published"&&!i.recipeCancelled&&i.publication&&i.draft);
    if(!items.length){status={state:"ready",count:0};return status;}
@@ -24,11 +35,11 @@ export function createProductionExcelSync({masterFile,privateDir,studio,readAppr
    });
    const st=fs.statSync(masterFile),key=JSON.stringify([st.mtimeMs,st.size,rows.map(r=>r[1])]);
    if(key===signature)return status;
-   const result=JSON.parse(execute(process.env.NILI_EXCEL_PYTHON||"python3",[script,masterFile,path.join(privateDir,"excel-master-backups")],{input:JSON.stringify({headers:HEADERS,rows}),encoding:"utf8",timeout:25000,maxBuffer:65536,windowsHide:true,stdio:["pipe","pipe","pipe"]}));
+   const result=JSON.parse(await execute(process.env.NILI_EXCEL_PYTHON||"python3",[script,masterFile,path.join(privateDir,"excel-master-backups")],{input:JSON.stringify({headers:HEADERS,rows}),encoding:"utf8",timeout:180000,maxBuffer:65536,windowsHide:true,stdio:["pipe","pipe","pipe"]}));
    if(!result.checked||result.added+result.existing!==rows.length)throw Error("Excel sync verification");
    const after=fs.statSync(masterFile);signature=JSON.stringify([after.mtimeMs,after.size,rows.map(r=>r[1])]);
    status={state:"ready",count:rows.length,updatedAt:new Date(clock()).toISOString()};
-  }catch{status={state:"attention",code:"EXCEL_SYNC_BLOCKED"};nextAttempt=clock()+5*60*1000;}
+  }catch(error){const code=error?.killed?"EXCEL_SYNC_TIMEOUT":"EXCEL_SYNC_BLOCKED";status={state:"attention",code};console.error("Production Excel sync:",code);nextAttempt=clock()+5*60*1000;}finally{running=false;}
   return status;
  };
  return {sync,status:()=>({...status})};
