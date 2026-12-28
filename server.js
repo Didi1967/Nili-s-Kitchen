@@ -1,3 +1,4 @@
+import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import {createModelArk} from "./ai/modelark-client.mjs";
 import {createRecipeDraftClient} from "./ai/recipe-draft-client.mjs";
 import {createVideoQueue} from "./ai/video-queue.mjs";
@@ -7274,7 +7275,7 @@ app.post("/admin/send-mail", async (req, res) => {
   }
 });
 
-app.get("/admin/export-recipes", async (req, res) => {
+async function buildProfessionalExcel(req) {
   let temporaryFile;
   try {
     const recipes = sequentialApprovedRecipes(readApprovedRecipes())
@@ -7309,15 +7310,44 @@ app.get("/admin/export-recipes", async (req, res) => {
       child.stdin.end(JSON.stringify(recipes));
     });
     await fs.promises.rename(temporaryFile, output);
-    res.setHeader("Cache-Control", "private, no-store");
-    return res.download(output, filename);
+    return {output,filename};
   } catch (error) {
     if (temporaryFile) await fs.promises.rm(temporaryFile, { force: true }).catch(() => {});
-    console.error("ADMIN EXPORT RECIPES ERROR:", error.message);
-    await notifyAdminError("admin-export-recipes", error);
-    return res.status(500).json({ success: false, error: "Profesyonel Excel oluşturulamadı." });
+    throw error;
   }
+}
+
+app.get("/admin/export-recipes", async (req,res)=>{
+ try{const {output,filename}=await buildProfessionalExcel(req);res.setHeader("Cache-Control","private, no-store");return res.download(output,filename);}
+ catch(error){console.error("ADMIN EXPORT RECIPES ERROR:",error.message);await notifyAdminError("admin-export-recipes",error);return res.status(500).json({success:false,error:"Profesyonel Excel oluşturulamadı."});}
 });
+const driveExcelEnabled=process.env.NILI_DRIVE_EXCEL_ENABLED==="true";
+const driveExcel=createDriveExcelSync({config:process.env.NILI_DRIVE_CONFIG,folderId:process.env.NILI_DRIVE_FOLDER_ID,fileId:process.env.NILI_DRIVE_FILE_ID});
+let driveExportPending,driveLastFingerprint;
+function syncDriveExcel(force=false){
+ if(!driveExcelEnabled)throw new Error("Drive eşitleme etkin değil.");
+ if(driveExportPending)return driveExportPending;
+ driveExportPending=(async()=>{
+  const fingerprint=crypto.createHash("sha256").update(JSON.stringify(readApprovedRecipes().filter(r=>approvedManagementState(r)==="published"))).digest("hex");
+  const masterStat=await fs.promises.stat(professionalExcelMasterFile);
+  const key=fingerprint+":"+masterStat.mtimeMs;
+  if(!force&&driveLastFingerprint===key)return {unchanged:true};
+  const {output}=await buildProfessionalExcel({protocol:"https"});
+  const result=await driveExcel.sync(output);
+  driveLastFingerprint=key;
+  return result;
+ })().finally(()=>{driveExportPending=null;});
+ return driveExportPending;
+}
+app.post("/admin/save-excel-drive",async(req,res)=>{
+ try{return res.json({success:true,...await syncDriveExcel(true)});}
+ catch(error){console.error("DRIVE EXCEL:",error.message);return res.status(503).json({success:false,error:"Drive eşitleme tamamlanamadı; sunucu kaydını kontrol edin."});}
+});
+if(driveExcelEnabled){
+ const tick=()=>Promise.resolve().then(()=>syncDriveExcel()).catch(error=>console.error("DRIVE EXCEL:",error.message));
+ setTimeout(tick,60000).unref();
+ setInterval(tick,600000).unref();
+}
 
 app.post(
   "/admin/import-images",
