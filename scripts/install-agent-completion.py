@@ -6,8 +6,8 @@ LIVE=pathlib.Path("/opt/projects/niliskitchen")
 LIVE_ALIAS=pathlib.Path("/var/www/niliskitchen")
 PROC="niliskitchen-api"
 REPO="Didi1967/Nili-s-Kitchen"
-OLD={'ai/production-studio.mjs': {'01818264a9a1a109d21ce41cb280e5b14d6a9883', '48865ebad897d2cb3fd2361d9346446128d745f0'}, 'ai/production-routes.mjs': {'59e356a0dd6057de6690b1915ef30ef028b49422', '923264e7aab658af9f5c3d47bad64e904a2b291e'}, 'ai/production-video-media.mjs': {'8f57512b040d73005113fa5efe51511008cce7f1', '7f9b6ea348e534ac293c69ff2406594de4b2d46c'}, 'ai/production-integration.mjs': {'8bd6fd2a002ca3e6593c0fb2a3789d589587c3fb'}, 'ai/production-excel-sync.mjs': None, 'ai/sync-production-excel.py': None}
-NEW={'ai/production-studio.mjs': '48865ebad897d2cb3fd2361d9346446128d745f0', 'ai/production-routes.mjs': 'ae88fb1766ca4d79a1d4a3e98d998d0540a9e85b', 'ai/production-video-media.mjs': '7f9b6ea348e534ac293c69ff2406594de4b2d46c', 'ai/production-integration.mjs': 'f897a149845a8d0cfbeaccc4f805093c7e1d46d0', 'ai/production-excel-sync.mjs': 'b2090b8e4fab0499a00b223fbdc05a29c8fe1444', 'ai/sync-production-excel.py': '22e03ee2e1980b5defa60cc7529ca0243ab522a3'}
+OLD={'ai/production-excel-sync.mjs': {'b2090b8e4fab0499a00b223fbdc05a29c8fe1444'}, 'ai/sync-production-excel.py': {'22e03ee2e1980b5defa60cc7529ca0243ab522a3'}}
+NEW={'ai/production-excel-sync.mjs': 'de78ecdc08454bcf92ba1fe1d0bd31b2a1ee3d8e', 'ai/sync-production-excel.py': '1c62748b035cd334279f5ca050ae68ad05e7b502'}
 FILES=['ai/admin-routes.mjs', 'ai/integration.test.mjs', 'ai/modelark-client.mjs', 'ai/production-bridge.mjs', 'ai/production-bridge.test.mjs', 'ai/production-catalog.mjs', 'ai/production-catalog.test.mjs', 'ai/production-chat-package.mjs', 'ai/production-content.mjs', 'ai/production-editor.mjs', 'ai/production-integration.mjs', 'ai/production-integration.test.mjs', 'ai/production-routes.mjs', 'ai/production-studio.mjs', 'ai/production-studio.test.mjs', 'ai/production-video-media.mjs', 'ai/production-video-media.test.mjs', 'ai/professional-recipe.mjs', 'ai/professional-recipe.test.mjs', 'ai/recipe-draft-client.mjs', 'ai/video-master-prompt.mjs', 'ai/video-queue.mjs', 'ai/assets/nili-video-logo.webp', 'ai/public-recipe-video.mjs', 'ai/public-recipe-video.test.mjs', 'ai/production-excel-sync.mjs', 'ai/production-excel-sync.test.mjs', 'ai/sync-production-excel.py']
 def blob(data):return hashlib.sha1(("blob %d\0"%len(data)).encode()+data).hexdigest()
 def command(args,cwd=None,capture=False):
@@ -126,7 +126,7 @@ def main():
   if input("Type APPLY to install backend and resume the "+str(len(pending))+" previously approved queued job(s): " if pending else "Type APPLY to install backend (no video generation): ").strip()!="APPLY":return
   if live_base()!=original_server or not health():raise RuntimeError("Live source changed since inspection")
   check_state(statefiles(pm2env()),args.resume_approved_queued,pending)
-  backup=pathlib.Path(tempfile.mkdtemp(prefix="nili-agent-completion-backup-",dir="/root"));os.chmod(backup,0o700)
+  backup=pathlib.Path(tempfile.mkdtemp(prefix="nili-v13-excel-backup-",dir="/root"));os.chmod(backup,0o700)
   original={};written=[];stopped=False
   try:
    command(["pm2","stop",PROC]);stopped=True
@@ -138,12 +138,14 @@ def main():
      original[name]=(p.read_bytes(),p.stat());target=backup/name;target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(p,target);os.chmod(target,0o600)
    for n,p in enumerate(paths):
     if p.exists():shutil.copy2(p,backup/("state-reference-"+str(n)+".json"));os.chmod(backup/("state-reference-"+str(n)+".json"),0o600)
+   master=paths[0].parents[2]/"excel-master"/"nilis-kitchen-professional-master.xlsx"
+   shutil.copy2(master,backup/"master.xlsx");os.chmod(backup/"master.xlsx",0o600)
    print("BACKUP READY:",backup,flush=True)
    for name in NEW:
     written.append(name);replace(LIVE/name,(root/name).read_bytes(),original.get(name,original["server.js"])[1])
    command(["pm2","restart",PROC])
    if not wait_health():raise RuntimeError("Post-restart health/auth failed")
-   print("AGENT_BACKEND_INSTALLED; HEALTH_200; ADMIN_AUTH_401. Upload Admin V12 separately. Previously approved jobs may resume: "+str(len(pending)),flush=True)
+   print("V13_EXCEL_BACKEND_INSTALLED; HEALTH_200; ADMIN_AUTH_401. Previously approved jobs may resume: "+str(len(pending)),flush=True)
   except Exception:
    for name in reversed(written):
     if name in original:replace(LIVE/name,*original[name])
