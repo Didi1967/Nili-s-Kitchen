@@ -121,3 +121,6 @@
 - Backend release 1028264: user reported APPLY OK, API HTTP 200. Google ADC and billing verified by user. First Cartola Fast test initiated by Admin; actual queue provider/result pending verification. Fixed misleading hard-coded Seedance progress labels in Admin only; no backend changes. Inline script syntax passed.
 
 - Admin archive player: existing local Veo/manual/Seedance MP4 now shown inline with cover (GET) and user-triggered playback (one cached MP4 GET); also in recent completed cards. No production submission or publication calls. Syntax and mocked playback test passed. User reports generated video; actual MP4 remains to be verified in live Admin.
+
+- All Videos archive candidate: admin-only paginated read-only metadata across all production dates/providers; active 24-hour view preserved. Current meal outputs (not rejected/cancelled or retired prior attempts); archived MP4/cover playback on demand, old links may be expired. No generation, publishing or data edits. Pending live approval.
+ - Validation: 33/33 studio tests passed, Admin and route syntax checked. No live deployment.

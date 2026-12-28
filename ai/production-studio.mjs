@@ -122,6 +122,27 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   // Superseded/replaced proposals remain server-side history, not active Admin data.
   delete view.supersededBatches;return view;
  },
+ videoArchive:({page=1,provider="all",query=""}={})=>{
+  const allowed=new Set(["all","seedance","gemini","veo","veo-fast","unknown"]);
+  if(!allowed.has(provider)||typeof query!=="string"||query.length>100||!Number.isSafeInteger(page)||page<1)throw Error("Invalid video archive filter");
+  const jobs=new Map(queue.list().map(j=>[j.id,j])),needle=key(query),size=12;
+  const rows=data.batches.flatMap(b=>b.items.flatMap(i=>{
+   if(i.videoCancelled||i.state==="rejected")return [];
+   const j=jobs.get(i.jobId);
+   let videoUrl=null;
+   try{const u=new URL(i.videoUrl);if(u.protocol==="https:"&&!u.username&&!u.password)videoUrl=u.href;}catch{}
+   if(!i.localVideo&&!videoUrl&&j?.state!=="succeeded")return [];
+   const kind=i.videoProvider||j?.provider||(videoUrl?"seedance":"unknown");
+   if(provider!=="all"&&provider!==kind)return [];
+   if(needle&&!key([i.dish,i.country,b.date].join(" ")).includes(needle))return [];
+   return [{i,videoUrl,kind,date:b.date,at:i.completedAt||j?.updatedAt||i.approvedAt||b.date}];
+  })).sort((a,b)=>String(b.at).localeCompare(String(a.at))||String(a.i.id).localeCompare(String(b.i.id)));
+  const total=rows.length,pages=Math.max(1,Math.ceil(total/size)),current=Math.min(page,pages);
+  return {total,page:current,pages,items:rows.slice((current-1)*size,current*size).map(({i,videoUrl,kind,date})=>{
+   const present=mediaStatus(i),localVideo=Boolean(i.localVideo&&present.video);
+   return {id:i.id,dish:i.dish||"Adsız yemek",country:i.country||"",date,state:i.state,videoProvider:kind,localVideo,mediaAvailable:localVideo&&present.cover,videoUrl};
+  })};
+ },
  progress:(visibleOnly=false)=>{
   const jobs=new Map(queue.list().map(j=>[j.id,j]));
   return {items:data.batches.flatMap(b=>b.items.flatMap(i=>{
