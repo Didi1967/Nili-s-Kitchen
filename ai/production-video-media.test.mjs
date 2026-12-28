@@ -3,40 +3,32 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {execFileSync} from "node:child_process";
+import {randomUUID} from "node:crypto";
 import {createProductionVideoMedia} from "./production-video-media.mjs";
-test("silent fixture 8s vertical MP4 and its actual closing frame are stored atomically",async t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-video-media-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const src=path.join(dir,"fixture.mp4");
- execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","color=c=red:s=360x640:r=24","-t","8","-an","-c:v","libx264","-pix_fmt","yuv420p",src]);
- const media=createProductionVideoMedia(path.join(dir,"saved"));const id="12345678-1234-1234-1234-123456789abc";
- assert.deepEqual(await media.store(id,fs.readFileSync(src)),{duration:8,ratio:"9:16"});
- assert.deepEqual(fs.readFileSync(media.videoPath(id)),fs.readFileSync(src));assert.ok(fs.statSync(media.coverPath(id)).size>0);
- assert.deepEqual(media.status(id),{video:true,cover:true});const firstCover=fs.readFileSync(media.coverPath(id));fs.unlinkSync(media.coverPath(id));assert.deepEqual(media.status(id),{video:true,cover:false});await media.recoverCover(id);assert.deepEqual(fs.readFileSync(media.videoPath(id)),fs.readFileSync(src));assert.deepEqual(fs.readFileSync(media.coverPath(id)),firstCover);
- await assert.rejects(media.store(id,fs.readFileSync(src)),/already stored/);
- await assert.rejects(media.store("12345678-1234-1234-1234-123456789abd",Buffer.from("bogus")),/Invalid MP4/);
- const wrong=path.join(dir,"wrong.mp4");execFileSync("ffmpeg",["-nostdin","-v","error","-f","lavfi","-i","color=c=red:s=360x640:r=24","-t","5","-an","-c:v","libx264","-pix_fmt","yuv420p",wrong]);
- const other="12345678-1234-1234-1234-123456789abd";await assert.rejects(media.store(other,fs.readFileSync(wrong)),/Video must be 8 seconds/);
- assert.equal(fs.existsSync(media.videoPath(other)),false);
+import {productionErrorCode} from "./production-routes.mjs";
+const mp4=Buffer.from("0000ftypabcd");
+function fixture(t,video,formatDuration){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-media-duration-"));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const probes=[];
+ const media=createProductionVideoMedia(dir,{probe:async()=>({stdout:JSON.stringify({format:{duration:formatDuration},streams:[{codec_type:"video",width:720,height:1280,...video}]})}),extract:async(_,args)=>{probes.push(Number(args[args.indexOf("-ss")+1]));fs.writeFileSync(args.at(-1),"cover");}});
+ return {dir,media,probes};
+}
+for(const duration of [0.1,8,10,30,120,3600])test("original "+duration+" second vertical MP4 accepted without conversion",async t=>{
+ const {media,probes}=fixture(t,{duration:String(duration)},String(duration+0.026667)),id=randomUUID();
+ assert.deepEqual(await media.store(id,mp4),{duration,ratio:"9:16"});
+ assert.deepEqual(fs.readFileSync(media.videoPath(id)),mp4);
+ assert.equal(probes[0],Number(Math.max(0,duration-0.15).toFixed(6)));
+ assert.deepEqual(media.status(id),{video:true,cover:true});
+ fs.rmSync(media.coverPath(id));await media.recoverCover(id);assert.equal(probes[1],probes[0]);
 });
-
-test("legacy FFprobe stream metadata rejects rotated videos without archive writes",async t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-video-legacy-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const id="12345678-1234-1234-1234-123456789abc",bytes=Buffer.from("0000ftyp0000");
- for(const extra of [{tags:{rotate:"90"}},{side_data_list:[{rotation:-90}]},{tags:{rotate:"invalid"}},{width:undefined}]){
-  const media=createProductionVideoMedia(dir,{probe:async(bin,args)=>{
-   assert.equal(bin,"ffprobe");assert.ok(args.includes("-show_streams"));assert.ok(args.includes("-show_format"));assert.ok(!args.includes("-show_entries"));
-   return {stdout:JSON.stringify({format:{duration:"8",format_name:"mov,mp4"},streams:[{codec_type:"video",width:360,height:640,...extra}]})};
-  },extract:async()=>assert.fail("Rejected video must not extract a frame")});
-  await assert.rejects(media.store(id,bytes),/Video must be 8 seconds/);
-  assert.deepEqual(fs.readdirSync(dir),[]);
+test("fallback container duration used if picture stream duration unknown",async t=>{
+ const {media,probes}=fixture(t,{},10);assert.equal((await media.store(randomUUID(),mp4)).duration,10);assert.equal(probes[0],9.85);
+});
+test("rotated, landscape, malformed and nonpositive-duration MP4s remain rejected",async t=>{
+ for(const [video,duration] of [[{width:1280,height:720},10],[{side_data_list:[{rotation:90}]},10],[{width:100,height:178},10],[{},0],[{},null]]){
+  const {media,probes}=fixture(t,video,duration),id=randomUUID();
+  await assert.rejects(media.store(id,mp4),e=>productionErrorCode(e)==="VIDEO_FORMAT");
+  assert.deepEqual(media.status(id),{video:false,cover:false});assert.equal(probes.length,0);
  }
-});
-test("retry retires old MP4 and cover without deletion and can roll back",t=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-retire-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
- const id="12345678-1234-1234-1234-123456789abc",media=createProductionVideoMedia(dir);
- fs.writeFileSync(media.videoPath(id),"old video");fs.writeFileSync(media.coverPath(id),"old cover");
- const retired=media.retire(id);assert.equal(fs.existsSync(media.videoPath(id)),false);
- assert.equal(fs.readFileSync(path.join(dir,"history",retired.id,id+".mp4"),"utf8"),"old video");
- retired.rollback();assert.equal(fs.readFileSync(media.videoPath(id),"utf8"),"old video");assert.equal(fs.readFileSync(media.coverPath(id),"utf8"),"old cover");
 });

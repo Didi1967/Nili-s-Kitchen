@@ -140,3 +140,6 @@
  45/45 automated tests and five Admin inline script syntax checks passed; mobile download uses an explicit fallback link if automatic download is blocked. Awaiting live approval.
 
 - User approved Reels deployment. Guarded scripts/install-reels.py verifies complete known base releases (Veo, archive/kitchen, published-ID, or Reels), immutable payload, official logo, existing dependencies and idle submission state; backs up five backend modules and rolls back if health fails. 45/45 tests, release payload hashes, installer compilation and Admin syntax confirmed. Server precheck/apply and Bluehost upload pending; no live changes yet.
+
+- User-provided Gemini MP4 diagnosed with ffprobe: 720×1280 H264/AAC, picture duration 10.0s, container 10.026667s, 3.61 MB. User explicitly chose removal of the video duration limit rather than speed-up or conversion. Candidate archives original bytes unchanged, extracts cover near actual picture-stream end, retains vertical/rotation/size checks and existing generation prompts. No new paid generation or live change.
+ 53/53 automated tests and Admin syntax passed. User's original 10-second MP4 archived byte-for-byte in an isolated real FFprobe/FFmpeg test; cover generated successfully. Guarded installer supports complete previous release bases and preserves existing production state. Awaiting explicit live approval.
