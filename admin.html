@@ -3375,14 +3375,16 @@ const el=id=>document.getElementById(id);
 const root=el("productionBatches"),status=el("productionStatus");
 const base=API_BASE+"/admin/ai/production";
 let busy=false,photoUrls=[],latestData=null,progressBusy=false;
-const jobLabels={queued:"Sırada",submitting:"Seedance’e gönderiliyor",submitted:"Seedance kabul etti, sıra bekliyor",running:"Seedance üretiyor",succeeded:"Video tamamlandı",failed:"Üretim başarısız",uncertain:"Gönderim belirsiz — yeniden deneme yapmayın",cancelled:"İptal edildi"};
+const jobLabels={queued:"Sırada",submitting:"Gönderiliyor",submitted:"Kabul edildi, sıra bekliyor",running:"Üretiliyor",succeeded:"Video tamamlandı",failed:"Üretim başarısız",uncertain:"Gönderim belirsiz — yeniden deneme yapmayın",cancelled:"İptal edildi"};
 const activeJobs=new Set(["queued","submitting","submitted","running","uncertain"]);
-function progressText(x){if(x.provider==="gemini")return x.state==="gemini"?"Gemini Plus web üretimi bekleniyor":x.state==="review"?"Gemini MP4 hazır":"";if(!x.startedAt&&!x.jobState)return "";const end=activeJobs.has(x.jobState)||["approved","preparing","video"].includes(x.state)?Date.now():Date.parse(x.lastUpdateAt||x.startedAt);const sec=Math.max(0,Math.floor((end-Date.parse(x.startedAt))/1000));const elapsed=Number.isFinite(sec)?" · "+Math.floor(sec/60)+" dk "+sec%60+" sn":"";const last=x.lastUpdateAt?" · Son kontrol: "+new Date(x.lastUpdateAt).toLocaleTimeString("tr-TR"):"";return (x.provider==="veo-fast"?"Veo Fast · ":x.provider==="veo"?"Veo 3.1 · ":"")+(jobLabels[x.jobState]||labels[x.state]||x.state)+elapsed+last+(x.attempts?" · Deneme "+x.attempts:"");}
+function progressText(x){if(x.provider==="gemini")return x.state==="gemini"?"Gemini Plus web üretimi bekleniyor":x.state==="review"?"Gemini MP4 hazır":"";if(!x.startedAt&&!x.jobState)return "";const end=activeJobs.has(x.jobState)||["approved","preparing","video"].includes(x.state)?Date.now():Date.parse(x.lastUpdateAt||x.startedAt);const sec=Math.max(0,Math.floor((end-Date.parse(x.startedAt))/1000));const elapsed=Number.isFinite(sec)?" · "+Math.floor(sec/60)+" dk "+sec%60+" sn":"";const last=x.lastUpdateAt?" · Son kontrol: "+new Date(x.lastUpdateAt).toLocaleTimeString("tr-TR"):"";return (x.provider?providerName(x.provider)+" · ":"")+(jobLabels[x.jobState]||stateLabel({state:x.state,videoProvider:x.provider}))+elapsed+last+(x.attempts?" · Deneme "+x.attempts:"");}
 function interactionInProgress(){return !el("productionSelection").hidden||Boolean(root.querySelector("details[open]"))||[...root.querySelectorAll("input[type=file]")].some(i=>i.files?.length)||[...root.querySelectorAll("video")].some(v=>!v.paused&&!v.ended)||root.contains(document.activeElement);}
 async function refreshProgress(){if(progressBusy||busy||!latestData)return;progressBusy=true;let changed=false;try{const data=await (await req("/progress")).json();for(const x of data.items){const old=latestData.batches.flatMap(b=>b.items).find(i=>i.id===x.id);if(!old||old.state!==x.state)changed=true;const row=root.querySelector('[data-job-progress="'+x.id+'"]');if(!row)continue;row.textContent=progressText(x);const retry=root.querySelector('[data-job-retry="'+x.id+'"]');if(retry)retry.disabled=!x.retryAllowed;}}catch{for(const row of root.querySelectorAll("[data-job-progress]"))if(row.textContent)row.textContent=row.textContent.replace(/ · Durum sorgulanamadı$/,"")+" · Durum sorgulanamadı";}finally{progressBusy=false;}if(changed&&!interactionInProgress())await run(load);}
 
 const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
-const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Seedance üretiyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
+const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Video üretiliyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
+const providerName=p=>({"veo-fast":"Veo 3.1 Fast",veo:"Veo 3.1",seedance:"Seedance",gemini:"Gemini Plus"})[p]||"Video";
+const stateLabel=i=>i.state==="video"?providerName(i.videoProvider)+" üretiyor":labels[i.state]||i.state;
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
 function button(label,fn,disabled=false){const b=node("button",label);b.type="button";b.disabled=disabled;b.onclick=()=>run(fn,b);return b}
 async function req(suffix="",options={}){
@@ -3427,7 +3429,7 @@ async function load(){
   }
   for(const i of active){
    const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
-   card.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]||i.state));const progressRow=node("p",progressById.has(i.id)?progressText(progressById.get(i.id)):"");progressRow.dataset.jobProgress=i.id;progressRow.style.cssText="color:#31554a;font-weight:600";card.append(progressRow);
+   card.append(node("h4",i.country+" — "+i.dish),node("p",stateLabel(i)));const progressRow=node("p",progressById.has(i.id)?progressText(progressById.get(i.id)):"");progressRow.dataset.jobProgress=i.id;progressRow.style.cssText="color:#31554a;font-weight:600";card.append(progressRow);
    if(i.problem)card.append(node("p",i.problem));if(i.recipeCancelled)card.append(node("p","Tarif iptal — video yalnız Instagram için."));if(i.videoCancelled)card.append(node("p","Video iptal."));
    // Every card has one fixed action area and one fixed secondary menu.
    const toolbar=node("div");toolbar.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0";
@@ -3499,7 +3501,7 @@ async function load(){
     }
     main.append(button(i.recipeCancelled?"Instagram videosunu onayla":i.videoCancelled?"Tarifi onayla ve yayınla":"Onayla ve yayınla",async()=>{if(confirm(i.recipeCancelled?"Video Instagram için onaylansın mı? Siteye tarif yayınlanmaz.":"İnceleme tamamlandı mı? Tarif sitede yayınlanacak."))await act(i.id,"approve-video")},!i.photoReady&&!i.recipeCancelled));
    }
-   if(!main.children.length)main.append(button(labels[i.state]||i.state,()=>{},true));
+   if(!main.children.length)main.append(button(stateLabel(i),()=>{},true));
    for(const action of main.querySelectorAll("button"))action.style.cssText="padding:8px 12px;border:1px solid #31554a;border-radius:8px;background:"+(action.disabled?"#dedfd9":"#31554a")+";color:"+(action.disabled?"#50554e":"white")+";font-weight:600";
    if(i.draft){
     const details=node("details");details.append(node("summary","Tarif, Excel alanları ve sosyal medya metni"));
@@ -3513,7 +3515,7 @@ async function load(){
  if(finished.length){
   const recent=node("section");recent.dataset.recentCompleted="";recent.append(node("h3","Son 24 saatte tamamlananlar"));
   for(const i of finished){const row=node("article");row.dataset.completedMeal="";if(i.archiveAt)row.dataset.archiveAt=i.archiveAt;row.style.cssText="padding:10px 0;border-bottom:1px solid #ddd";
-   row.append(node("h4",i.country+" — "+i.dish),node("p",labels[i.state]));
+   row.append(node("h4",i.country+" — "+i.dish),node("p",stateLabel(i)));
    const feedback=node("p");feedback.dataset.actionFeedback="";feedback.setAttribute("aria-live","polite");
    if(!i.videoCancelled){
     const actions=node("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";

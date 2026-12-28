@@ -117,3 +117,5 @@
 
 - Added explicit Veo 3.1 Fast choice (1080p, two asset references), independent persistent routing and retry; no premium fallback. Deployment requested; paid API stays disabled pending credentials and separate activation approval.
  - Fast candidate: 32/32 studio tests and syntax checks passed; Google declares fixed quota support, project entitlement and final cost still need verification before enabling either Veo model.
+
+- Backend release 1028264: user reported APPLY OK, API HTTP 200. Google ADC and billing verified by user. First Cartola Fast test initiated by Admin; actual queue provider/result pending verification. Fixed misleading hard-coded Seedance progress labels in Admin only; no backend changes. Inline script syntax passed.
