@@ -7,14 +7,15 @@ import {validateMasterPrompt} from "./video-master-prompt.mjs";
 const exec=promisify(execFile);
 const logoHash="27129df93d23e190a76bd7ba82ae5698d2681bba2afe77be5aac0bc738b8c574";
 const defaultLogo=new URL("./assets/nili-video-logo.webp",import.meta.url);
-const model="veo-3.1-generate-001";
+const models={standard:"veo-3.1-generate-001",fast:"veo-3.1-fast-generate-001"};
 const region="us-central1";
 const maxVideo=40*1024*1024;
 async function adcToken(){
  const {stdout}=await exec("gcloud",["auth","application-default","print-access-token","--quiet"],{timeout:20000,maxBuffer:16384});
  return stdout.trim();
 }
-export function createVeo({enabled=false,paidApproved=false,project,sharp,logoPath=defaultLogo,fetchImpl=globalThis.fetch,getToken=adcToken,timeoutMs=60000}={}){
+export function createVeo({enabled=false,paidApproved=false,project,variant="standard",sharp,logoPath=defaultLogo,fetchImpl=globalThis.fetch,getToken=adcToken,timeoutMs=60000}={}){
+ const model=models[variant];if(!Object.hasOwn(models,variant))throw Error("Unknown Veo variant");
  const resource="projects/"+project+"/locations/"+region+"/publishers/google/models/"+model;
  const endpoint="https://"+region+"-aiplatform.googleapis.com/v1/"+resource;
  function logo(){

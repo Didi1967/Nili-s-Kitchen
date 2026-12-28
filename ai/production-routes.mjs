@@ -14,7 +14,7 @@ export function productionErrorCode(error){
 export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},notify,photoUpload,videoUpload,exportBatch,chatMode=false,bridge,syncExcel,excelStatus}){
  const wrap=fn=>async(req,res)=>{try{res.setHeader("Cache-Control","private, no-store");res.json(await fn(req));}catch(error){const code=productionErrorCode(error);onError("Production operation blocked: "+code);res.status(409).json({error:"Production operation blocked",code});}};
  const base="/admin/ai/production";
- app.get(base,wrap(()=>({...studio.adminList(),enabled,chatMode,veoConfigured:studio.veoConfigured?.()===true,bridge:bridge?.status(),excelSync:excelStatus?.()})));
+ app.get(base,wrap(()=>({...studio.adminList(),enabled,chatMode,veoConfigured:studio.veoConfigured?.("veo")===true,veoFastConfigured:studio.veoConfigured?.("veo-fast")===true,bridge:bridge?.status(),excelSync:excelStatus?.()})));
  app.get(base+"/progress",wrap(()=>studio.progress(true)));
  if(bridge)app.post(base+"/bridge/retry",wrap(()=>bridge.retry()));
  app.post(base+"/propose",wrap(()=>studio.propose()));
@@ -23,6 +23,7 @@ export function mountProductionRoutes(app,{studio,enabled=false,onError=()=>{},n
  app.post(base+"/:id/approve-dish",wrap(req=>studio.approveDish(req.params.id)));
  app.post(base+"/correct-prompts",wrap(req=>studio.setVideoPrompts(req.body)));
  app.post(base+"/:id/prompt",wrap(req=>studio.setVideoPrompt(req.params.id,req.body?.prompt)));
+ app.post(base+"/:id/approve-veo-fast",wrap(req=>studio.approveVeo(req.params.id,"veo-fast")));
  app.post(base+"/:id/approve-veo",wrap(req=>studio.approveVeo(req.params.id)));
  app.post(base+"/:id/approve-gemini",wrap(req=>studio.approveGemini(req.params.id)));
  app.post(base+"/:id/retry-video",wrap(req=>studio.retryVideo(req.params.id)));

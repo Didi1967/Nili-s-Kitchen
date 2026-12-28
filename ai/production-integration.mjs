@@ -18,18 +18,19 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
  const guard=createCatalogGuard({masterFile,xlsx,files:catalogFiles});
  const content=createProductionContent({client,model,imageModel,sharp,privateDir:path.join(privateDir,"photos")});
  const videoMedia=createProductionVideoMedia(path.join(privateDir,"videos"));
- const veo=createVeo({enabled:process.env.NILI_VEO_ENABLED==="true",paidApproved:process.env.NILI_VEO_PAID_APPROVED==="true",project:process.env.NILI_VEO_PROJECT,sharp});
+ const veoOptions={enabled:process.env.NILI_VEO_ENABLED==="true",paidApproved:process.env.NILI_VEO_PAID_APPROVED==="true",project:process.env.NILI_VEO_PROJECT,sharp};
+ const veo=createVeo(veoOptions),veoFast=createVeo({...veoOptions,variant:"fast"});
  const archiveVeo=async(id,bytes)=>{
   const status=videoMedia.status(id);
   if(status.video&&status.cover)return;
   if(status.video&&!status.cover){await videoMedia.recoverCover(id);return;}
   await videoMedia.store(id,bytes);
  };
- const queue=createVideoQueue({veoProvider:veo,archiveVeo,file:path.join(privateDir,"production-video-queue.json"),provider,referencePhoto:id=>fs.readFileSync(content.photoPath(id))});
+ const queue=createVideoQueue({veoProvider:veo,veoFastProvider:veoFast,archiveVeo,file:path.join(privateDir,"production-video-queue.json"),provider,referencePhoto:id=>fs.readFileSync(content.photoPath(id))});
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  archiveDownload,strictVideoPrompt:typeof provider.validate==="function",videoMedia,veoConfigured:veo.configured,generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  archiveDownload,strictVideoPrompt:typeof provider.validate==="function",videoMedia,veoConfigured:kind=>kind==="veo-fast"?veoFast.configured():veo.configured(),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();

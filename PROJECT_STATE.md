@@ -114,3 +114,6 @@
 - Veo 3.1 GA, us-central1, two ordered asset images (official logo converted losslessly to PNG; approved JPEG dish), exact 8 s, 9:16, 1080p, one video; inline MP4, FFmpeg validation/cover, no automatic publishing. Provider operations persisted; ambiguous submit never automatically retried.
 - Setup requires Google Cloud project with Vertex AI API/billing and ADC (gcloud on service host). Set NILI_VEO_PROJECT, NILI_VEO_ENABLED=true and NILI_VEO_PAID_APPROVED=true only after explicit approval. Do not place credentials in GitHub. Google Cloud API billed separately from consumer Gemini Plus. Actual Google project access and billable end-to-end test remain pending.
  - Validation: 31/31 production-studio tests passed (including three new mocked Veo tests), changed JavaScript and Admin inline scripts passed syntax checks. No paid calls.
+
+- Added explicit Veo 3.1 Fast choice (1080p, two asset references), independent persistent routing and retry; no premium fallback. Deployment requested; paid API stays disabled pending credentials and separate activation approval.
+ - Fast candidate: 32/32 studio tests and syntax checks passed; Google declares fixed quota support, project entitlement and final cost still need verification before enabling either Veo model.

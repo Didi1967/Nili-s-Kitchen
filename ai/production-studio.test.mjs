@@ -359,3 +359,19 @@ test("Veo ambiguous submit stays uncertain and archive failure never becomes rev
  ambiguous=false;const b=restarted.enqueue(validMaster(),{provider:"veo",referenceId});await restarted.submit(b.id);const failed=await restarted.refresh(b.id);assert.equal(failed.state,"failed");assert.equal(failed.problem,"VEO_ARCHIVE_FAILED");
  assert.equal(failed.archived,undefined);assert.equal(submitCount,2);
 });
+
+test("Fast model dispatch is independent and uses the exact fast resource",async t=>{
+ const photo=Buffer.from([255,216,255,1]),operation="projects/nili-test/locations/us-central1/publishers/google/models/veo-3.1-fast-generate-001/operations/fast-1";
+ const veoFast=createVeo({variant:"fast",enabled:true,paidApproved:true,project:"nili-test",sharp:()=>({png:()=>({toBuffer:async()=>Buffer.from("png")})}),getToken:async()=>"fake",fetchImpl:async(url,opts)=>{
+  assert.ok(url.includes("/veo-3.1-fast-generate-001:predictLongRunning"));
+  const body=JSON.parse(opts.body);assert.equal(body.parameters.aspectRatio,"9:16");assert.equal(body.parameters.resolution,"1080p");assert.equal(body.parameters.durationSeconds,8);assert.equal(body.instances[0].referenceImages.length,2);
+  return new Response(JSON.stringify({name:operation}));
+ }});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-veo-fast-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const q=createVideoQueue({file:path.join(dir,"queue.json"),provider:{configured:()=>true,submit:()=>{throw Error("wrong Seedance");}},veoProvider:{configured:()=>true,submit:()=>{throw Error("wrong standard");}},veoFastProvider:veoFast,archiveVeo:async()=>{},referencePhoto:()=>photo});
+ const {studio}=fixture(t,{queue:q,chatMode:true,veoConfigured:k=>k==="veo-fast",photoPath:id=>path.join(dir,id+".jpg"),savePhoto:async(id,bytes)=>fs.writeFileSync(path.join(dir,id+".jpg"),bytes)});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const batch=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,photo])),commit:"a".repeat(40)});
+ const id=batch.items[0].id;await assert.rejects(studio.approveVeo(id),/not configured/);
+ await studio.approveVeo(id,"veo-fast");await studio.tick();assert.equal(q.list()[0].provider,"veo-fast");assert.equal(q.list()[0].providerId,operation);assert.equal(q.list()[0].state,"submitted");
+});
