@@ -375,3 +375,20 @@ test("Fast model dispatch is independent and uses the exact fast resource",async
  const id=batch.items[0].id;await assert.rejects(studio.approveVeo(id),/not configured/);
  await studio.approveVeo(id,"veo-fast");await studio.tick();assert.equal(q.list()[0].provider,"veo-fast");assert.equal(q.list()[0].providerId,operation);assert.equal(q.list()[0].state,"submitted");
 });
+
+test("all-provider archive retains old completed videos without changing active list or starting production",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-all-video-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json");
+ const items=Array.from({length:15},(_,n)=>({id:"video-"+n,dish:"Dish "+n,country:n===0?"Brazil":"France",state:"published",videoProvider:["veo-fast","seedance","gemini","veo"][n%4],localVideo:n!==1,videoUrl:n===1?"https://example.com/video":undefined,completedAt:"2026-12-20T00:00:00Z",draft:{secret:"not returned"}}));
+ items.push({id:"cancelled",state:"published",videoCancelled:true,localVideo:true},{id:"pending",state:"proposed"});
+ fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-20",items}]}));
+ const {studio,counts}=fixture(t,{file,videoMedia:{status:id=>({video:id!=="video-2",cover:id!=="video-3"})}});
+ assert.equal(studio.adminList().batches[0].items.length,1);
+ const all=studio.videoArchive();assert.equal(all.total,15);assert.equal(all.items.length,12);assert.equal(all.pages,2);
+ assert.equal(studio.videoArchive({page:2}).items.length,3);
+ const fast=studio.videoArchive({provider:"veo-fast"});assert.equal(fast.total,4);assert(fast.items.every(i=>i.videoProvider==="veo-fast"));
+ const brazil=studio.videoArchive({query:"BRAZIL"});assert.equal(brazil.total,1);assert.equal(brazil.items[0].id,"video-0");assert.equal(brazil.items[0].draft,undefined);
+ const missing=studio.videoArchive({query:"Dish 2"}).items[0];assert.equal(missing.localVideo,false);
+ const remote=studio.videoArchive({query:"Dish 1",provider:"seedance"}).items.find(i=>i.id==="video-1");assert.equal(remote.videoUrl,"https://example.com/video");assert.equal(remote.localVideo,false);
+ assert.throws(()=>studio.videoArchive({provider:"anything"}));assert.deepEqual(counts(),{submissions:0,published:0});
+});

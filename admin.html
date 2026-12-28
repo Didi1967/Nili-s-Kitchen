@@ -948,7 +948,7 @@ body {
 <section id="panelAi" class="admin-tab-panel"><div class="admin-table-card"><h2 id="productionHeading">Üretim Stüdyosu</h2>
 <p id="productionHelp">Her gün Almatı saatiyle 08:00'de 9 yemek önerisi. İlk 7 onay Seedance kuyruğuna girer; diğer 2 tarif Gemini entegrasyonunu bekler. Video ve fotoğrafı kontrol ederek ikinci onayı verin.</p>
 <p id="productionStatus" role="status"></p>
-<button type="button" id="productionPropose" hidden>Yemek üret</button><button type="button" id="productionChatRequest" hidden>Yemek üret</button><button type="button" id="productionPackage" hidden>ChatGPT’de hazırlanan yemek paketlerini yükle</button><div id="productionSelection" hidden></div><input id="productionPackageFiles" type="file" multiple accept=".json,.jpg,.jpeg,.png,.webp" hidden><div id="productionBatches"></div></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card" id="legacyRecipeCard"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
+<button type="button" id="productionPropose" hidden>Yemek üret</button><button type="button" id="productionChatRequest" hidden>Yemek üret</button><button type="button" id="productionPackage" hidden>ChatGPT’de hazırlanan yemek paketlerini yükle</button><div id="productionSelection" hidden></div><input id="productionPackageFiles" type="file" multiple accept=".json,.jpg,.jpeg,.png,.webp" hidden><div id="productionBatches"></div></div><div class="admin-table-card"><details id="productionArchive"><summary style="font-weight:700;cursor:pointer">Tüm Videolar</summary><div id="productionArchiveBody"></div></details></div><div class="admin-table-card"><h2>Seedance Video Studio</h2><p id="aiStatus" role="status"></p><button id="aiReload" type="button">Yenile</button><form id="aiVideoForm"><label for="aiPrompt">Video prompt</label><textarea id="aiPrompt" required maxlength="4999" rows="8" style="width:100%"></textarea><button>Kuyruğa ekle</button></form><div id="aiJobs"></div></div><div class="admin-table-card" id="legacyRecipeCard"><h2>ChatGPT Tarif Taslakları</h2><form id="aiRecipeForm"><label>Yemek <input id="aiDish" required maxlength="200"></label><label>Ülke <input id="aiCountry" required maxlength="200"></label><label>Dil <input id="aiLanguage" value="en" required maxlength="200"></label><button>Taslak oluştur</button></form><p>Otomatik yayın yapılmaz.</p><textarea id="aiDraft" readonly rows="15" style="width:100%" aria-label="Tarif taslağı"></textarea></div></section>
     <section id="panelReview" class="admin-tab-panel active">
       <section class="admin-import-panel">
         <h2 data-i18n="importTitle">Excel ile toplu tarif yükle</h2>
@@ -3394,13 +3394,13 @@ async function req(suffix="",options={}){
 }
 async function act(id,action,body){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});await load()}
 async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.closest("article")?.querySelector("[data-action-feedback]");if(feedback)feedback.textContent="İşlem sürüyor…";try{await fn();if(feedback?.isConnected)feedback.textContent=""}catch(e){status.textContent=e.message;if(feedback?.isConnected)feedback.textContent=e.message}finally{busy=false}}
-async function appendArchivedPlayer(item,container){
+async function appendArchivedPlayer(item,container,urls=photoUrls){
  const player=node("div");player.style.cssText="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:10px 0";
  const video=node("video");video.controls=true;video.playsInline=true;video.preload="none";video.setAttribute("aria-label",item.dish+" videosu");video.style.cssText="display:block;width:min(100%,236px);aspect-ratio:9/16;max-height:420px;object-fit:contain;background:#111;border-radius:8px";
- if(item.mediaAvailable){try{const r=await req("/"+encodeURIComponent(item.id)+"/cover");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);video.poster=url;}catch{}}
+ if(item.mediaAvailable){try{const r=await req("/"+encodeURIComponent(item.id)+"/cover");const url=URL.createObjectURL(await r.blob());urls.push(url);video.poster=url;}catch{}}
  let loaded=false;
  const play=button("Videoyu izle",async()=>{
-  if(!loaded){const r=await req("/"+encodeURIComponent(item.id)+"/video-file");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);video.src=url;loaded=true;}
+  if(!loaded){const r=await req("/"+encodeURIComponent(item.id)+"/video-file");const url=URL.createObjectURL(await r.blob());urls.push(url);video.src=url;loaded=true;}
   await video.play().catch(()=>{});play.textContent="Videoyu tekrar oynat";
  });
  player.append(video,play);container.append(player);return play;
@@ -3544,6 +3544,49 @@ async function load(){
   }root.append(recent);
  }
 
+}
+const archivePanel=el("productionArchive"),archiveBody=el("productionArchiveBody");
+let archiveUrls=[],archivePage=1,archiveLoaded=false;
+const archiveProvider=node("select"),archiveSearch=node("input"),archiveRows=node("div"),archiveStatus=node("p"),archiveNavigation=node("div");
+archiveProvider.setAttribute("aria-label","Video sağlayıcısı");
+for(const [value,label] of [["all","Tüm sağlayıcılar"],["seedance","Seedance"],["gemini","Gemini Plus"],["veo-fast","Veo 3.1 Fast"],["veo","Veo 3.1"],["unknown","Diğer"]]){const option=node("option",label);option.value=value;archiveProvider.append(option);}
+archiveSearch.type="search";archiveSearch.placeholder="Yemek, ülke veya tarih";archiveSearch.maxLength=100;archiveSearch.setAttribute("aria-label","Video ara");
+const archiveLoadButton=button("Yenile",async()=>{archivePage=1;await loadArchive();});
+const archiveControls=node("div");archiveControls.style.cssText="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0";
+archiveControls.append(archiveProvider,archiveSearch,archiveLoadButton);archiveBody.append(archiveControls,archiveStatus,archiveRows,archiveNavigation);
+archiveNavigation.style.cssText="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0";
+archiveStatus.setAttribute("role","status");
+archiveProvider.onchange=()=>run(async()=>{archivePage=1;await loadArchive()});
+archiveSearch.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();run(async()=>{archivePage=1;await loadArchive()});}};
+archivePanel.ontoggle=()=>{if(archivePanel.open&&!archiveLoaded)run(loadArchive)};
+async function loadArchive(){
+ archiveStatus.textContent="Videolar yükleniyor…";
+ try{
+  const params=new URLSearchParams({page:String(archivePage),provider:archiveProvider.value,q:archiveSearch.value.trim()});
+  const data=await (await req("/video-archive?"+params)).json();
+  for(const u of archiveUrls)URL.revokeObjectURL(u);archiveUrls=[];archiveRows.replaceChildren();archiveNavigation.replaceChildren();
+  archivePage=data.page;archiveLoaded=true;archiveStatus.textContent=data.total+" video";
+  for(const i of data.items){
+   const card=node("article");card.style.cssText="border:1px solid #ddd;border-radius:8px;padding:12px;margin:10px 0";
+   card.append(node("h4",i.country+" — "+i.dish),node("p",providerName(i.videoProvider)+" · "+i.date+" · "+stateLabel(i)));
+   const feedback=node("p");feedback.dataset.actionFeedback="";card.append(feedback);
+   if(i.localVideo){
+    await appendArchivedPlayer(i,card,archiveUrls);
+    const downloads=node("div");downloads.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+    for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapağı indir","jpg"]]){
+     if(suffix==="cover"&&!i.mediaAvailable)continue;
+     downloads.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const link=node("a");link.href=u;link.download=i.id+"."+ext;link.click();setTimeout(()=>URL.revokeObjectURL(u),30000);}));
+    }card.append(downloads);
+   }else if(i.videoUrl){
+    const video=node("video");video.src=i.videoUrl;video.controls=true;video.playsInline=true;video.preload="none";video.style.cssText="display:block;max-width:100%;max-height:420px";
+    const link=node("a","Orijinal videoyu aç");link.href=i.videoUrl;link.target="_blank";link.rel="noopener noreferrer";
+    card.append(video,link,node("p","Eski sağlayıcı bağlantısının süresi dolmuş olabilir."));
+   }else card.append(node("p","Video kaydı var, MP4 arşivi bulunamadı. Yeni üretim başlatılmadı."));
+   archiveRows.append(card);
+  }
+  if(!data.items.length)archiveRows.append(node("p","Bu filtreye uygun video yok."));
+  archiveNavigation.append(button("Önceki",async()=>{archivePage--;await loadArchive();},data.page<=1),node("span",data.page+" / "+data.pages),button("Sonraki",async()=>{archivePage++;await loadArchive();},data.page>=data.pages));
+ }catch(e){archiveStatus.textContent="Video arşivi yüklenemedi: "+e.message;archiveLoaded=false;}
 }
 el("tabAi").addEventListener("click",()=>run(load));
 el("productionPropose").onclick=()=>run(async()=>{if(confirm("Bugünün 9 yemek önerisi hazırlansın mı?")){await req("/propose",{method:"POST"});await load()}});
