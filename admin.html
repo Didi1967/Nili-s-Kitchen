@@ -957,7 +957,7 @@ body {
           <input id="recipeImportFile" type="file" accept=".xlsx,.xls,.csv">
           <input id="recipeImportSheet" type="text" value="Sisteme Aktarım" placeholder="Sheet adı (boşsa tüm sheetler)">
           <button type="button" onclick="importRecipesFromExcel()" data-i18n="importButton">İçe aktar</button>
-          <button type="button" onclick="downloadRecipeMasterExcel()" data-i18n="exportButton">Güncel ana Excel'i indir</button>
+          <button type="button" onclick="downloadRecipeMasterExcel(this)" data-i18n="exportButton">Güncel ana Excel'i indir</button>
         </div>
         <div class="admin-import-photo-box">
           <label for="recipeImportPhotoFolder" data-i18n="importPhotoFolder">Fotoğraf klasörü (isteğe bağlı)</label>
@@ -2747,11 +2747,35 @@ async function rejectRecipe(id) {
 applyAdminLanguage();
 initializeAdmin();
 
-async function downloadRecipeMasterExcel() {
+let masterExcelDownloading = false;
+async function downloadRecipeMasterExcel(button) {
+  if (masterExcelDownloading) return;
+  masterExcelDownloading = true;
+  const tr = currentLang === "tr";
+  const original = button.textContent;
+  let status = document.getElementById("masterExcelDownloadStatus");
+  if (!status) {
+    status = document.createElement("p");
+    status.id = "masterExcelDownloadStatus";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    button.insertAdjacentElement("afterend", status);
+  }
+  button.disabled = true;
+  button.textContent = tr ? "Excel hazırlanıyor…" : "Preparing Excel…";
+  status.textContent = tr ? "İşlem devam ediyor. Lütfen bekleyiniz." : "Working. Please wait.";
+  const started = Date.now();
+  const timer = setInterval(() => {
+    status.textContent = (tr ? "Excel hazırlanıyor: " : "Preparing Excel: ") + Math.floor((Date.now()-started)/1000) + " s";
+  }, 1000);
   try {
     const response = await adminFetch(`${API_BASE}/admin/export-recipes`);
-    if (!response.ok) throw new Error("Export failed");
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "HTTP " + response.status);
+    }
     const blob = await response.blob();
+    if (!blob.size || /json|text\/html/i.test(blob.type)) throw new Error(tr ? "Geçersiz Excel yanıtı" : "Invalid Excel response");
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     const disposition = response.headers.get("content-disposition") || "";
@@ -2761,10 +2785,16 @@ async function downloadRecipeMasterExcel() {
     document.body.appendChild(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    status.textContent = tr ? "Excel hazır. İndirme başlatıldı." : "Excel ready. Download started.";
   } catch (error) {
     console.error("ADMIN EXPORT ERROR:", error);
-    alert(currentLang === "tr" ? "Excel indirilemedi." : "Excel could not be downloaded.");
+    status.textContent = (tr ? "Excel indirilemedi: " : "Excel download failed: ") + error.message;
+  } finally {
+    clearInterval(timer);
+    button.disabled = false;
+    button.textContent = original;
+    masterExcelDownloading = false;
   }
 }
 
