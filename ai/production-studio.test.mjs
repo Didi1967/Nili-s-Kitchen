@@ -392,3 +392,17 @@ test("all-provider archive retains old completed videos without changing active 
  const remote=studio.videoArchive({query:"Dish 1",provider:"seedance"}).items.find(i=>i.id==="video-1");assert.equal(remote.videoUrl,"https://example.com/video");assert.equal(remote.localVideo,false);
  assert.throws(()=>studio.videoArchive({provider:"anything"}));assert.deepEqual(counts(),{submissions:0,published:0});
 });
+
+test("Reels preparation caption is exact and manual Instagram tracking does not publish or generate",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-reels-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,"state.json"),id="cartola";
+ fs.writeFileSync(file,JSON.stringify({batches:[{date:"2026-12-24",items:[{id,dish:"Cartola",country:"Brazil",state:"published",videoProvider:"veo-fast",localVideo:true,publication:{recipeId:"NK-001690"},draft:{socialTitle:"Cartola",socialDescription:"Golden bananas and cheese.",hashtags:["#Brazil","#Cartola","#Dessert","#Banana","#NilisKitchen"]}}]}]}));
+ const {studio,counts}=fixture(t,{file,videoMedia:{status:()=>({video:true,cover:true})}});
+ const caption=studio.videoArchive().items[0].reelsCaption;
+ assert.equal(caption,"Cartola\n\nGolden bananas and cheese.\n\n#Brazil #Cartola #Dessert #Banana #NilisKitchen");
+ const marked=await studio.markInstagramPublished(id,true);assert.ok(marked.instagramPublishedAt);assert.equal(studio.videoArchive().items[0].instagramPublishedAt,marked.instagramPublishedAt);
+ assert.equal((await studio.markInstagramPublished(id,true)).instagramPublishedAt,marked.instagramPublishedAt);
+ assert.equal((await studio.markInstagramPublished(id,false)).instagramPublishedAt,null);
+ assert.equal(studio.videoArchive().items[0].recipeId,"NK-001690");assert.deepEqual(counts(),{submissions:0,published:0});
+ await assert.rejects(studio.markInstagramPublished(id,"true"));
+});

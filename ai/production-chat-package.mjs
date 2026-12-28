@@ -7,7 +7,7 @@ export const CHAT_FIELDS=HEADERS.filter(k=>!reserved.has(k));
 const valid=(v,max=8000)=>typeof v==="string"&&Boolean(v.trim())&&v.length<=max;
 export function validateChatPackage(input){
  if(!input||input.version!==1||!Array.isArray(input.items)||input.items.length<1||input.items.length>MAX_CHAT_ITEMS)throw Error("Invalid ChatGPT package");
- if(input.kitchenStandard!==undefined&&input.kitchenStandard!==1)throw Error("Invalid ChatGPT package prompt");
+ if(input.kitchenStandard!==undefined&&![1,2].includes(input.kitchenStandard))throw Error("Invalid ChatGPT package prompt");
  const names=new Set(),files=new Set();
  return input.items.map((i)=>{
   if(!i||!valid(i.dish,200)||!valid(i.country,200)||!/^([A-Z]{2})$/.test(i.countryCode))throw Error("Invalid ChatGPT package country");
@@ -19,7 +19,7 @@ export function validateChatPackage(input){
   if(!i.draft||!CHAT_FIELDS.every(k=>valid(i.draft[k]))||!["Kolay","Orta","Zor"].includes(i.draft["Zorluk"]))throw Error("Invalid ChatGPT package recipe");
   if(!valid(i.draft.socialTitle)||!valid(i.draft.socialDescription)||!Array.isArray(i.draft.hashtags)||i.draft.hashtags.length!==5||!i.draft.hashtags.every(t=>typeof t==="string"&&/^#[a-zA-Z0-9_]+$/.test(t))||new Set(i.draft.hashtags.map(t=>t.toLowerCase())).size!==5)throw Error("Invalid ChatGPT package social copy");
   if(typeof i.videoPrompt!=="string"||i.videoPrompt.trim().length<4500||i.videoPrompt.length>=5000)throw Error("Invalid ChatGPT package prompt");
-  if(input.kitchenStandard===1){try{validateMasterPrompt(i.videoPrompt.trim(),{photoRequired:true,kitchenRequired:true});}catch{throw Error("Invalid ChatGPT package prompt");}}
+  if([1,2].includes(input.kitchenStandard)){try{validateMasterPrompt(i.videoPrompt.trim(),{photoRequired:true,kitchenRequired:true,logoRequired:input.kitchenStandard===2});}catch{throw Error("Invalid ChatGPT package prompt");}}
   const draft=Object.fromEntries(CHAT_FIELDS.map(k=>[k,i.draft[k].trim()]));
   Object.assign(draft,{"Orijinal Ad":i.dish.trim(),"Ana Ülke":i.country.trim(),"Doğrulama Durumu":"Doğrulama gerekli","Editoryal Durum":"Taslak","Editör Kararı":"Bekliyor",socialTitle:i.draft.socialTitle.trim(),socialDescription:i.draft.socialDescription.trim(),hashtags:i.draft.hashtags});
   professionalRow(draft);
