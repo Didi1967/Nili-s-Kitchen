@@ -1,0 +1,184 @@
+function sourceIngredientTexts(value) {
+  const raw = value.adminIngredientsTr || value.ingredients || [];
+  return (Array.isArray(raw) ? raw : String(raw).split(/\r?\n|;+/))
+    .map(item => String(item?.original || item?.name || item || "").trim())
+    .filter(Boolean);
+}
+
+function sourceStepTexts(value) {
+  const raw = value.adminInstructionsTr || value.instructions || "";
+  return String(raw).replace(/\\n/g, "\n").split(/\r?\n|(?=\s*\d{1,2}[.)]\s+)/)
+    .map(item => item.replace(/^\s*\d{1,2}[.)]\s*/, "").trim()).filter(Boolean);
+}
+
+export function validateCardLocalization({ source, localizedRecipe, targetLang, localizedIngredients, localizedSteps }) {
+  const issues = [];
+  const sourceIngredients = sourceIngredientTexts(source);
+// NK_GERMAN_KADAYIF_1
+function normalizeGermanKadayif(source,translated,lang) {
+  if(lang!=='de') return translated;
+  const original=String(source).match(/^\s*(\d+(?:[.,]\d+)?)\s*g\s+tel\s+kadayıf\s*$/iu);
+  const candidate=String(translated).match(/^\s*(\d+(?:[.,]\d+)?)\s*g\s+tel\s+kadayıf\s*\(shredded pastry\)\s*$/iu);
+  if(!original || !candidate || original[1].replace(',','.')!==candidate[1].replace(',','.')) return translated;
+  return `${candidate[1]} g Fadenteig (Kadayif)`;
+}
+  localizedIngredients.forEach((text,index) => { localizedIngredients[index]=normalizeGermanKadayif(sourceIngredients[index],text,targetLang); });
+  const sourceSteps = sourceStepTexts(source);
+  const normalized = value => String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim().toLocaleLowerCase("tr-TR");
+  const hasLetters = value => /\p{L}/u.test(String(value || ""));
+  const targetScripts = {
+    ar:/[\u0600-\u06ff]/u,
+    ru:/[\u0400-\u04ff]/u,
+    ja:/[\u3040-\u30ff\u3400-\u9fff]/u,
+    zh:/[\u3400-\u9fff]/u
+  };
+  const turkishLeak = /(?:[ğıİş]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz)\b)/iu;
+  // Some protected product names are legitimately retained in translations.
+  // Do not mistake their Turkish characters for an untranslated whole line.
+  const withoutProtectedCulinaryNames = value => String(value || "")
+    .replace(/\(\s*Tel\s+Kadayıf\s*\)/giu, name => targetLang === "de" && /\bFadenteig\b/iu.test(String(value)) && sourceIngredients.some(item => /tel\s+kadayıf/iu.test(item)) ? "" : name)
+    // NK_MANTI_NAME_1
+    .replace(/(?<![\p{L}])mantı(?![\p{L}])/giu, word => targetLang === "en" && /\bdumplings?\b/i.test(String(value)) ? "manti" : word)
+    .replace(/pastırma/giu, "")
+    .replace(/sucuk/giu, "")
+    .replace(/kaşar/giu, "");
+  const sourceTurkishMarker = /(?:[çğıöşü]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz|un)\b)/iu;
+  const englishLeakByTarget = {
+    de:/\b(?:flour|tablespoons?|teaspoons?|cups?|onions?|garlic|water|black pepper|red pepper|eggs?|sugar)\b/i,
+    fr:/\b(?:flour|tablespoons?|teaspoons?|cups?|onions?|garlic|water|black pepper|red pepper|eggs?)\b/i,
+    es:/\b(?:flour|tablespoons?|teaspoons?|cups?|onions?|garlic|water|black pepper|red pepper|eggs?|butter)\b/i,
+    pt:/\b(?:flour|tablespoons?|teaspoons?|cups?|onions?|garlic|water|black pepper|red pepper|eggs?|butter)\b/i
+  };
+  const requiredTerms = {
+    flour:{source:/\b(?:un|unu)\b/iu,targets:{en:/\bflour\b/i,de:/mehl\b/i,fr:/\bfarine\b/i,es:/\bharina\b/i,pt:/\bfarinha\b/i,ru:/мук/iu,ar:/دقيق/u,ja:/粉/u,zh:/面粉|麦粉/u}},
+    bulgur:{source:/\bbulgur\b/iu,targets:{en:/\bbulgur\b/i,de:/\bbulgur\b/i,fr:/\bboulgour\b/i,es:/\bbulgur\b/i,pt:/\bbulgur|trigo para quibe/i,ru:/булгур/iu,ar:/برغل/u,ja:/ブルグル/u,zh:/碎小麦|布格麦/u}},
+    allspice:{source:/\byenibahar\b/iu,targets:{en:/\ballspice\b/i,de:/\bpiment\b/i,fr:/piment de la jamaïque/i,es:/pimienta de jamaica/i,pt:/pimenta[- ]da[- ]jamaica/i,ru:/душист.*пер/iu,ar:/بهار حلو|فلفل إفرنجي/u,ja:/オールスパイス/u,zh:/多香果|牙买加胡椒/u}},
+    ashureWheat:{source:/aşurelik\s+buğday/iu,targets:{en:/wheat berr/i,de:/weizenkörner|weizenkorn/iu,fr:/grains? de blé/iu,es:/granos? de trigo/iu,pt:/grãos? de trigo/iu,ru:/(?:з[её]р(?:на?|ен)\s+пшениц|пшеничн\S*\s+з[её]р[её]?н)/iu,ar:/حبوب القمح/u,ja:/小麦粒/u,zh:/小麦粒/u}},
+    grapeLeaves:{source:/(?:asma|üzüm)\s+yapra(?:ğı|kları?)/iu,targets:{en:/grape leaves?/i,de:/weinblätter|weinblatt/iu,fr:/feuilles? de vigne/iu,es:/hojas? de parra/iu,pt:/folhas? de videira/iu,ru:/виноградн.*листь/iu,ar:/أوراق العنب/u,ja:/ブドウの葉/u,zh:/葡萄叶/u}}
+  };
+  const inventedMeat = {
+    en:/\b(?:lamb|beef|pork|chicken)\b/i,de:/\b(?:lamm|rind|schwein|huhn|hähnchen)\b/i,
+    fr:/\b(?:agneau|bœuf|boeuf|porc|poulet)\b/i,es:/\b(?:cordero|ternera|cerdo|pollo)\b/i,
+    pt:/\b(?:cordeiro|bovina?|boi|porco|frango)\b/i,ru:/(?:баранин|говядин|свинин|куриц)/iu,
+    ar:/(?:خروف|ضأن|بقر|دجاج|خنزير)/u,ja:/(?:(?<!グ)ラム|羊肉|牛肉|豚肉|鶏肉)/u,zh:/(?:羊肉|牛肉|猪肉|雞肉|鸡肉)/u
+  };
+  if (!localizedRecipe || localizedRecipe._localizedLang !== targetLang || localizedRecipe._detailsLocalized !== true) {
+    issues.push("localization metadata mismatch");
+  }
+  if (localizedIngredients.length !== sourceIngredients.length) {
+    issues.push(`ingredient count mismatch (${sourceIngredients.length}/${localizedIngredients.length})`);
+  }
+  if (sourceSteps.length > 1 && localizedSteps.length < sourceSteps.length) {
+    issues.push(`step count decreased (${sourceSteps.length}/${localizedSteps.length})`);
+  }
+  if (targetLang !== "tr") {
+    const localizedTitle = String(localizedRecipe?.title || "").trim();
+    const sourceTitle = String(source.adminTitleTr || source.title || "").trim();
+    if (!localizedTitle) issues.push("localized title is empty");
+    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && sourceTurkishMarker.test(sourceTitle)) issues.push("title was not translated");
+    const descriptiveTitle = sourceTitle ? localizedTitle.replace(sourceTitle, "").trim() : localizedTitle;
+    const titleForLeakCheck = hasLetters(descriptiveTitle) ? descriptiveTitle : localizedTitle;
+    if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck))) issues.push("title contains Turkish text");
+    if (targetScripts[targetLang] && !targetScripts[targetLang].test(localizedTitle)) issues.push(`title is not in ${targetLang} script`);
+    localizedIngredients.forEach((text, index) => {
+      const sourceText = sourceIngredients[index] || "";
+      if (!String(text).trim()) issues.push(`ingredient ${index + 1} is empty`);
+      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(sourceText)) issues.push(`ingredient ${index + 1} was not translated`);
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`ingredient ${index + 1} contains Turkish text`);
+      if (hasLetters(text) && targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} is not in ${targetLang} script`);
+      if (englishLeakByTarget[targetLang]?.test(String(text))) issues.push(`ingredient ${index + 1} contains English text`);
+      Object.entries(requiredTerms).forEach(([term,rule]) => {
+      if(term === "flour" && breadcrumbRule(sourceText,targetLang)) {
+        if(!breadcrumbRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index+1} mistranslates breadcrumbs`);
+        return;
+      }
+        if (term === "flour" && targetLang === "zh" && chineseSpecialFlour(sourceText)) {
+          if (!chineseSpecialFlour(sourceText).test(String(text))) issues.push(`ingredient ${index + 1} mistranslates ${/nohut/iu.test(sourceText) ? "chickpea flour" : "flour type"}`);
+          return;
+        }
+        if(rule.source.test(sourceText) && rule.targets[targetLang] && !rule.targets[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} mistranslates ${term}`);
+      });
+    });
+    localizedSteps.forEach((text, index) => {
+      if (!String(text).trim()) issues.push(`step ${index + 1} is empty`);
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`step ${index + 1} contains Turkish text`);
+      if (targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`step ${index + 1} is not in ${targetLang} script`);
+    });
+    const sourceWhole=[source.adminTitleTr,source.title,source.adminIngredientsTr,source.ingredients,source.adminInstructionsTr,source.instructions].join(" ").toLocaleLowerCase("tr-TR");
+    const translatedWhole=[localizedRecipe?.title,...localizedIngredients,...localizedSteps].join(" ");
+    const sourceNamesSpecificMeat=/\b(?:kuzu|koyun|dana|sığır|tavuk|hindi|domuz)\b/iu.test(sourceWhole);
+    const meatCheckText = targetLang === "ja" && /\brom\b/iu.test(sourceWhole)
+      ? translatedWhole.replace(/ラム(?!肉)(?:酒|エッセンス|フレーバー)?/gu, "")
+      : translatedWhole;
+    if(!sourceNamesSpecificMeat && inventedMeat[targetLang]?.test(targetLang === "ja" ? meatCheckText.replace(/ガラム[\s・]*マサラ/gu, "") : meatCheckText)) issues.push("translation invents a meat type");
+    // A localized CJK title may legitimately retain an internationally known
+    // romanized dish name (for example Yum Woon Sen) beside its CJK description.
+    // Line 114 already guarantees that the target script itself is present.
+  }
+  if (localizedIngredients.some(text => /(?:\\n|undefined|null|\[object Object\])/i.test(String(text)))) issues.push("ingredient output contains broken text");
+  if (localizedSteps.some(text => /(?:\\n|undefined|null|\[object Object\])/i.test(String(text)))) issues.push("step output contains broken text");
+  // NK_CARD_VALIDATOR_DIAGNOSTICS_1
+  if (issues.length) {
+    const clean = value => String(value || "").replace(/[\r\n]+/g, " ").slice(0, 180);
+    for(let i=0;i<issues.length;i++) {
+      const match=issues[i].match(/^ingredient (\d+)(?: contains Turkish text| mistranslates)/);
+      if(match) {
+        const index=Number(match[1])-1;
+        issues[i]+=" [source: "+clean(sourceIngredients[index])+"; translated: "+clean(localizedIngredients[index])+"]";
+      }
+    }
+  }
+  if (issues.length) throw new Error(`Card localization validation failed: ${[...new Set(issues)].slice(0, 12).join("; ")}`);
+}
+
+
+export function translationIssues(source, candidate, lang) {
+  try {
+    validateCardLocalization({
+      source: { title: source.title, ingredients: source.ingredients, instructions: source.steps.join('\n') },
+      localizedRecipe: { title: candidate.title, _localizedLang: lang, _detailsLocalized: true },
+      targetLang: lang,
+      localizedIngredients: candidate.ingredients,
+      localizedSteps: candidate.steps
+    });
+    return [];
+  } catch (error) { return [error.message]; }
+}
+
+export function chineseSpecialFlour(source) {
+  if (/nohut\s+unu?/iu.test(source)) return /鹰嘴豆粉|鷹嘴豆粉/u;
+  if (/mısır\s+unu?/iu.test(source)) return /玉米(?:面|粉)/u;
+  if (/badem\s+unu?/iu.test(source)) return /杏仁粉/u;
+  return null;
+}
+
+export function recipeSteps(recipe) {
+  const structured=(recipe.analyzedInstructions || []).flatMap(block=>Array.isArray(block.steps) ? block.steps : [])
+    .map(step=>String(step.step || '').trim()).filter(Boolean);
+  if(structured.length) return structured;
+  const steps=(Array.isArray(recipe.steps) ? recipe.steps : []).map(step=>String(step.step || step || '').trim()).filter(Boolean);
+  if(steps.length) return steps;
+  return String(recipe.instructions || recipe.adminInstructionsTr || '').replace(/\\n/g,'\n')
+    .split(/\r?\n|(?=\s*\d{1,2}[.)]\s+)/)
+    .map(step=>step.replace(/^\s*\d{1,2}[.)]\s*/,'').trim()).filter(Boolean);
+}
+
+export function cachedTranslationValid(source,cached,lang) {
+  if(!cached || cached._localizedLang!==lang || cached._detailsLocalized!==true) return false;
+  const ingredientArray=[cached.extendedIngredients,cached.usedIngredients,cached.ingredients].find(items=>Array.isArray(items) && items.length) || [];
+  // Match the renderer's actual consumption: structured instructions, then text.
+  const steps=recipeSteps({...cached,steps:undefined});
+  return translationIssues(source,{
+    title:cached.title,
+    ingredients:ingredientArray.map(item=>String(item?.original || item?.name || item || '').trim()).filter(Boolean),
+    steps
+  },lang).length===0;
+}
+
+// NK_WHEAT_KADAYIF_1
+
+// NK_BREADCRUMB_VALIDATION_1
+function breadcrumbRule(source,lang) {
+  if(!/galeta\s+unu?/iu.test(String(source))) return null;
+  return {en:/\bbread\s*crumbs?\b|\bpanko\b/iu,de:/paniermehl|semmelbrösel|brotbrösel|panko/iu,fr:/chapelure|miettes\s+de\s+pain/iu,es:/pan\s+rallado/iu,pt:/farinha\s+de\s+rosca|pão\s+ralado/iu,ru:/панировочн\S*\s+сухар/iu,ar:/بقسماط|فتات الخبز|خبز مطحون/u,ja:/パン粉/u,zh:/面包屑|面包糠|麵包屑|麵包糠/u}[lang] || null;
+}

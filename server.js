@@ -1,3 +1,9 @@
+import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
+import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
+// NK_CARD_TRANSLATION_FIX_1
+// NK_CARD_TRANSLATION_FIX_2
+import { gunzipSync as nkGunzipSync } from "node:zlib";
+// NK_BACKUP_RETENTION_3
 import {createModelArk} from "./ai/modelark-client.mjs";
 import {createRecipeDraftClient} from "./ai/recipe-draft-client.mjs";
 import {createVideoQueue} from "./ai/video-queue.mjs";
@@ -142,6 +148,49 @@ function protectedBackupDir(dataset) {
   return dir;
 }
 
+function nkPruneBackups(directory) {
+  if (!fs.existsSync(directory)) return { kept: 0, removed: 0 };
+  if (fs.lstatSync(directory).isSymbolicLink()) throw new Error('Backup directory is a symlink');
+  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-\d+-[a-z0-9_-]+\.json(?:\.gz)?$/i;
+  const names = fs.readdirSync(directory).filter(name => pattern.test(name) && fs.lstatSync(path.join(directory, name)).isFile());
+  const keys = [...new Set(names.map(name => name.replace(/\.gz$/, '')))].sort().reverse();
+  const retained = [];
+  for (const key of keys) {
+    for (const name of [key, key + '.gz']) {
+      if (!names.includes(name)) continue;
+      try {
+        const raw = fs.readFileSync(path.join(directory, name));
+        const data = name.endsWith('.gz') ? nkGunzipSync(raw) : raw;
+        if (!Array.isArray(JSON.parse(data.toString('utf8')))) continue;
+        retained.push({ key, data, compressed: name.endsWith('.gz') });
+        break;
+      } catch { /* An incomplete snapshot must never displace a valid one. */ }
+    }
+    if (retained.length === 3) break;
+  }
+  if (retained.length < 3) return { kept: retained.length, removed: 0, skipped: 'Fewer than 3 valid snapshots' };
+  // Keep retained backups readable by the existing automatic recovery code.
+  for (const entry of retained) {
+    if (!entry.compressed) continue;
+    const target = path.join(directory, entry.key);
+    const temporary = target + '.retention-tmp';
+    const fd = fs.openSync(temporary, 'wx');
+    try { fs.writeFileSync(fd, entry.data); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(temporary, target);
+  }
+  const keep = new Set(retained.map(entry => entry.key));
+  const oldest = retained[retained.length - 1].key;
+  let removed = 0;
+  for (const name of names) {
+    const key = name.replace(/\.gz$/, '');
+    if ((keep.has(key) && name.endsWith('.gz')) || (!keep.has(key) && key < oldest)) {
+      fs.unlinkSync(path.join(directory, name));
+      removed++;
+    }
+  }
+  return { kept: 3, removed };
+}
+
 function createProtectedSnapshot(file, dataset, reason = "update") {
   if (!fs.existsSync(file)) return "";
   const current = readJsonArrayStrict(file);
@@ -151,6 +200,8 @@ function createProtectedSnapshot(file, dataset, reason = "update") {
     `${safeBackupTimestamp()}-${current.length}-${safeReason}.json`
   );
   fs.copyFileSync(file, snapshot);
+  try { nkPruneBackups(protectedBackupDir(dataset)); }
+  catch (error) { console.error("BACKUP RETENTION FAILED:", error.message); }
   return snapshot;
 }
 
@@ -688,13 +739,17 @@ function criticalRecipeTranslationIssues(sourceIngredients,candidateIngredients,
     bulgur:{source:/\bbulgur\b/iu,target:{en:/\bbulgur\b/i,de:/\bbulgur\b/i,fr:/\bboulgour\b/i,es:/\bbulgur\b/i,pt:/\bbulgur\b/i,ru:/булгур/iu,ar:/برغل/u,ja:/ブルグル/u,zh:/布格麦|碎小麦/u}},
     yenibahar:{source:/\byenibahar\b/iu,target:{en:/\ballspice\b/i,de:/\bpiment\b/i,fr:/piment de la jamaïque/i,es:/pimienta de jamaica/i,pt:/pimenta[- ]da[- ]jamaica/i,ru:/душист.*пер/iu,ar:/بهار حلو/u,ja:/オールスパイス/u,zh:/多香果/u}},
     flour:{source:/\b(?:un|unu)\b/iu,target:{en:/\bflour\b/i,de:/mehl\b/i,fr:/\bfarine\b/i,es:/\bharina\b/i,pt:/\bfarinha\b/i,ru:/мук/iu,ar:/دقيق/u,ja:/粉/u,zh:/面粉|麦粉/u}},
-    ashureWheat:{source:/aşurelik\s+buğday/iu,target:{en:/wheat berr/i,de:/weizenkörner|weizenkorn/iu,fr:/grains? de blé/iu,es:/granos? de trigo/iu,pt:/grãos? de trigo/iu,ru:/з[её]рна? пшениц/iu,ar:/حبوب القمح/u,ja:/小麦粒/u,zh:/小麦粒/u}},
+    ashureWheat:{source:/aşurelik\s+buğday/iu,target:{en:/wheat berr/i,de:/weizenkörner|weizenkorn/iu,fr:/grains? de blé/iu,es:/granos? de trigo/iu,pt:/grãos? de trigo/iu,ru:/(?:з[её]р(?:на?|ен)\s+пшениц|пшеничн\S*\s+з[её]р[её]?н)/iu,ar:/حبوب القمح/u,ja:/小麦粒/u,zh:/小麦粒/u}},
     grapeLeaves:{source:/(?:asma|üzüm)\s+yapra(?:ğı|kları?)/iu,target:{en:/grape leaves?/i,de:/weinblätter|weinblatt/iu,fr:/feuilles? de vigne/iu,es:/hojas? de parra/iu,pt:/folhas? de videira/iu,ru:/виноградн.*листь/iu,ar:/أوراق العنب/u,ja:/ブドウの葉/u,zh:/葡萄叶/u}}
   };
   const issues=[];
   sourceIngredients.forEach((source,index)=>Object.entries(checks).forEach(([name,rule])=>{
     if(name === "flour" && breadcrumbRule(source,lang)) {
       if(!breadcrumbRule(source,lang).test(String(candidateIngredients[index] || ""))) issues.push(`ingredient ${index+1}: breadcrumbs`);
+      return;
+    }
+    if(name==="flour" && lang==="zh" && nkSpecialFlour(String(source))){
+      if(!nkSpecialFlour(String(source)).test(String(candidateIngredients[index]||""))) issues.push(`ingredient ${index+1}: flour type`);
       return;
     }
     if(rule.source.test(String(source||"")) && rule.target[lang] && !rule.target[lang].test(String(candidateIngredients[index]||""))) issues.push(`ingredient ${index+1}: ${name}`);
@@ -955,26 +1010,11 @@ async function localizeIngredientArray(items, lang, force = false){
   }));
 }
 
-function recipeInstructionStepTexts(recipe){
-  if(Array.isArray(recipe?.analyzedInstructions) && recipe.analyzedInstructions.length){
-    return recipe.analyzedInstructions
-      .flatMap(block => Array.isArray(block?.steps) ? block.steps : [])
-      .map(step => String(step?.step || "").trim())
-      .filter(Boolean);
-  }
-
-  if(Array.isArray(recipe?.steps)){
-    return recipe.steps
-      .map(step => String(step?.step || step || "").trim())
-      .filter(Boolean);
-  }
-
-  return [];
-}
+function recipeInstructionStepTexts(recipe){ return nkRecipeSteps(recipe); }
 
 function localizeAnalyzedInstructions(recipe, translatedSteps){
   if(!Array.isArray(recipe?.analyzedInstructions) || !recipe.analyzedInstructions.length){
-    return recipe.analyzedInstructions;
+    return [{name:"",steps:translatedSteps.map((step,index)=>({number:index+1,step}))}];
   }
 
   let stepIndex = 0;
@@ -2702,16 +2742,20 @@ async function localizeRecipeDetailAtomic(recipe, lang){
     dishType:String(recipe?.dishType || "")
   };
   const sourceHash=crypto.createHash("sha1").update(JSON.stringify(sourcePayload)).digest("hex");
-  const cacheKey=`detail:v5:${targetLang}:${sourceHash}`;
+  const affectedTitle=/^(?:Keşkek|Çiğ Köfte|Künefe|Paneer Tikka|Malai Kofta|Misal Pav|Dhokla)$/iu.test(sourcePayload.title.trim());
+  const detailRevision=affectedTitle ? "v6-cardfix1" : "v5";
+  const cacheKey=`detail:${detailRevision}:${targetLang}:${sourceHash}`;
   if(recipeDetailTranslationCache.has(cacheKey)){
-    return recipeDetailTranslationCache.get(cacheKey);
+    const cached=recipeDetailTranslationCache.get(cacheKey);
+    if(nkCachedTranslationValid(sourcePayload,cached,targetLang)) return cached;
+    recipeDetailTranslationCache.delete(cacheKey);
   }
   const persistentCacheDir=path.join(STORAGE_ROOT,"recipe-localizations",targetLang);
-  const persistentCacheFile=path.join(persistentCacheDir,`${sourceHash}-v5.json`);
+  const persistentCacheFile=path.join(persistentCacheDir,`${sourceHash}-${detailRevision}.json`);
   try{
     if(fs.existsSync(persistentCacheFile)){
       const cached=JSON.parse(fs.readFileSync(persistentCacheFile,"utf8"));
-      if(cached && cached._localizedLang===targetLang && cached._detailsLocalized===true){
+      if(nkCachedTranslationValid(sourcePayload,cached,targetLang)){
         recipeDetailTranslationCache.set(cacheKey,cached);
         return cached;
       }
@@ -2801,7 +2845,8 @@ Before returning JSON, silently compare every translated ingredient against its 
   // find a real critical mismatch. The previous `!translated` condition could
   // never be true here, so validatable issues such as un -> farine stopped the
   // entire queue without giving the repair pass a chance.
-  const auditRequired=criticalRecipeTranslationIssues(ingredientTexts,translated.ingredients,targetLang).length>0;
+  const auditIssues=[...criticalRecipeTranslationIssues(ingredientTexts,translated.ingredients,targetLang),...nkTranslationIssues(sourcePayload,translated,targetLang)];
+  const auditRequired=auditIssues.length>0;
   const auditResponse=auditRequired ? await openai.chat.completions.create({
     model:process.env.RECIPE_TRANSLATION_AUDIT_MODEL || process.env.RECIPE_TRANSLATION_MODEL || "gpt-4o",
     response_format:{type:"json_object"},
@@ -2810,7 +2855,8 @@ Before returning JSON, silently compare every translated ingredient against its 
         role:"system",
         content:`You are the final bilingual culinary QA gate.
 Compare the Turkish source title and ingredients with the candidate translation item by item and correct every semantic error.
-Return ONLY one JSON object with exactly two keys: title and ingredients. ingredients must keep exactly the same array length and order as the source.
+Return ONLY one JSON object with exactly three keys: title, ingredients, steps. Both arrays must keep exactly the same item count and order as the source.
+Use a descriptive translated title, not only the unchanged original dish name. An original dish name may accompany the translated description. Translate generic et suyu as meat broth, never infer beef or chicken; kıyma remains generic minced meat. Japanese グラム means grams, and ラム酒 means rum, not lamb. Preserve fish as fish. Corn flour is 玉米粉 or 玉米面 and almond flour is 杏仁粉 in Chinese. Aged kaşar cheese may retain its product name but translate words such as eski and veya. For Russian, Arabic, Japanese and Chinese the title must contain the target script. Translate Turkish ingredient names including tel kadayıf (shredded pastry) and maş (mung bean). Preserve any matki/mung alternatives exactly.
 Do not add or remove ingredients. Do not invent a meat type, filling, allergen, cooking method, country, or dish property.
 Preserve every quantity and fraction exactly. Translate measurement words naturally.
 Critical meanings: un=flour; bulgur=bulgur/cracked durum wheat and NEVER flour; yenibahar=allspice and NEVER nutmeg, cinnamon, five-spice, or generic mixed spice; kimyon=cumin; galeta unu=breadcrumbs; nişasta=starch; kıyma=generic ground/minced meat unless the source explicitly names lamb, beef, pork, or chicken.
@@ -2820,7 +2866,7 @@ Before returning, verify every source ingredient has the same food identity in t
       },
       {
         role:"user",
-        content:`Target language: ${getTargetLanguageName(targetLang)}\nSOURCE:\n${JSON.stringify({title:sourcePayload.title,ingredients:sourcePayload.ingredients})}\nCANDIDATE:\n${JSON.stringify({title:translated.title,ingredients:translated.ingredients})}`
+        content:`Target language: ${getTargetLanguageName(targetLang)}\nSOURCE:\n${JSON.stringify({title:sourcePayload.title,ingredients:sourcePayload.ingredients,steps:sourcePayload.steps})}\nCANDIDATE:\n${JSON.stringify({title:translated.title,ingredients:translated.ingredients,steps:translated.steps})}\nVALIDATION ERRORS:\n${auditIssues.join("; ")}`
       }
     ]
   },{
@@ -2832,12 +2878,12 @@ Before returning, verify every source ingredient has the same food identity in t
   let audited=null;
   try{
     const parsedAudit=JSON.parse(auditMatch ? auditMatch[0] : auditContent);
-    if(parsedAudit && Array.isArray(parsedAudit.ingredients) && parsedAudit.ingredients.length===ingredientTexts.length){
+    if(parsedAudit && Array.isArray(parsedAudit.ingredients) && parsedAudit.ingredients.length===ingredientTexts.length && Array.isArray(parsedAudit.steps) && parsedAudit.steps.length===stepTexts.length){
       audited=parsedAudit;
     }
   }catch{}
   if(audited){
-    translated={...translated,title:String(audited.title || translated.title || sourcePayload.title),ingredients:audited.ingredients};
+    translated={...translated,title:String(audited.title || translated.title || sourcePayload.title),ingredients:audited.ingredients,steps:audited.steps,instructions:audited.steps.join("\n")};
   }else if(auditRequired){
     console.warn("RECIPE TRANSLATION AUDIT FORMAT INVALID; deterministic validation retained",targetLang,sourcePayload.title);
   }
@@ -2853,7 +2899,7 @@ Before returning, verify every source ingredient has the same food identity in t
     translated.title=approvedLocalizedDishTitles[normalizedSourceTitle][targetLang];
   }
   translated.ingredients=repairCriticalIngredientTerminology(ingredientTexts,translated.ingredients,targetLang);
-  const semanticIssues=criticalRecipeTranslationIssues(ingredientTexts,translated.ingredients,targetLang);
+  const semanticIssues=[...criticalRecipeTranslationIssues(ingredientTexts,translated.ingredients,targetLang),...nkTranslationIssues(sourcePayload,translated,targetLang)];
   if(semanticIssues.length){
     throw new Error(`Recipe translation semantic validation failed: ${semanticIssues.join("; ")}`);
   }
@@ -2867,6 +2913,7 @@ Before returning, verify every source ingredient has the same food identity in t
     String(translated.steps[index] || item)
   );
 
+  translated.instructions=translated.steps.join("\n");
   const ingredientMap=new Map(
     ingredientTexts.map((item,index)=>[item,String(translated.ingredients[index] || item)])
   );
@@ -5879,6 +5926,8 @@ if (process.env.NILI_AI_ENABLED === "true") {
 }
 
 
+
+
 let activeRecipeCardGeneratorChild = null;
 let activeRecipeCardGeneratorStopTimer = null;
 
@@ -5926,7 +5975,7 @@ function stopOrphanedRecipeCardGenerators() {
 
 function runRecipeCardGenerator(recipeId, lang = "en") {
   return new Promise((resolve, reject) => {
-    // Use the Modern Menemen layout for all explicit admin card requests.
+    // Explicit admin card requests use the Modern Menemen layout.
     const generatorFile = "render-modern-recipe-card.mjs";
     const child = spawn(process.execPath, [
       path.join(__dirname, generatorFile),
@@ -7274,10 +7323,8 @@ app.post("/admin/send-mail", async (req, res) => {
   }
 });
 
-app.get("/admin/export-recipes", async (req, res) => {
-  let temporaryFile;
-  try {
-    const recipes = sequentialApprovedRecipes(readApprovedRecipes())
+function professionalExcelRecipes(req) {
+    return sequentialApprovedRecipes(readApprovedRecipes())
       .filter(({ recipe }) => approvedManagementState(recipe) === "published")
       .map(({ recipe, displayRecipeId }) => ({
         nk: displayRecipeId,
@@ -7289,13 +7336,17 @@ app.get("/admin/export-recipes", async (req, res) => {
         photo: recipeMediaValues(recipe, req)[0] || "",
         tags: Array.isArray(recipe.tags) ? recipe.tags.join(", ") : recipe.tags || ""
       }));
+}
+async function buildProfessionalExcel(req, recipes=professionalExcelRecipes(req)) {
+  let temporaryFile;
+  try {
     const directory = path.join(protectedDataRoot, "excel-exports");
     await fs.promises.mkdir(directory, { recursive: true });
     const filename = `NILIS_PROFESYONEL_${safeBackupTimestamp()}_${backupId()}.xlsx`;
     const output = path.join(directory, filename);
     temporaryFile = output + ".partial";
     await new Promise((resolve, reject) => {
-      const child = spawn(process.env.NILI_EXCEL_PYTHON || "python3", [
+      const child = spawn(process.env.NILI_EXCEL_PYTHON || "/var/www/niliskitchen/.excel-runtime.4utYOC/bin/python", [
         path.join(__dirname, "export-professional-workbook.py"),
         professionalExcelMasterFile, temporaryFile
       ], { windowsHide: true, stdio: ["pipe", "ignore", "pipe"] });
@@ -7309,15 +7360,62 @@ app.get("/admin/export-recipes", async (req, res) => {
       child.stdin.end(JSON.stringify(recipes));
     });
     await fs.promises.rename(temporaryFile, output);
-    res.setHeader("Cache-Control", "private, no-store");
-    return res.download(output, filename);
+    return {output,filename};
   } catch (error) {
     if (temporaryFile) await fs.promises.rm(temporaryFile, { force: true }).catch(() => {});
-    console.error("ADMIN EXPORT RECIPES ERROR:", error.message);
-    await notifyAdminError("admin-export-recipes", error);
-    return res.status(500).json({ success: false, error: "Profesyonel Excel oluşturulamadı." });
+    throw error;
   }
+}
+
+app.get("/admin/export-recipes", async (req,res)=>{
+ try{const {output,filename}=await buildProfessionalExcel(req);res.setHeader("Cache-Control","private, no-store");return res.download(output,filename);}
+ catch(error){console.error("ADMIN EXPORT RECIPES ERROR:",error.message);await notifyAdminError("admin-export-recipes",error);return res.status(500).json({success:false,error:"Profesyonel Excel oluşturulamadı."});}
 });
+const driveExcelEnabled=process.env.NILI_DRIVE_EXCEL_ENABLED==="true";
+const driveExcel=createDriveExcelSync({config:process.env.NILI_DRIVE_CONFIG,folderId:process.env.NILI_DRIVE_FOLDER_ID,fileId:process.env.NILI_DRIVE_FILE_ID});
+const driveRecipeFields=["prepTimeText","prepTime","cookTimeText","type","cuisine","servings","seoTitle","seoDescription","originalTitle","descriptionTr","slug","relatedCountryRegion","region","kitchen","passiveTimeText","temperatureText","difficulty","allergens","sourceUrl","editorialStatus","verificationStatus","cardSummary","cardIngredients","cardSteps","ebookIntro","donenessControl","recipeCardUrl","ebookImageUrl","imageAltText","editorDecision","editorNote","tip","servingSuggestion","storageSuggestion","alternativeIngredients","cultureOrigin","verificationSource"];
+let driveExportPending,driveLastFingerprint;
+let driveState={state:"idle"};
+function syncDriveExcel(force=false){
+ if(!driveExcelEnabled)throw new Error("Drive eşitleme etkin değil.");
+ if(driveExportPending)return driveExportPending;
+ driveState={state:"running",startedAt:Date.now()};
+ driveExportPending=(async()=>{
+  const req={protocol:"https"};
+  const recipes=professionalExcelRecipes(req);
+  const fingerprint=crypto.createHash("sha256").update(JSON.stringify(recipes.map(({recipe,...item})=>({...item,recipe:Object.fromEntries(driveRecipeFields.map(k=>[k,recipe[k]]))})))).digest("hex");
+  const masterStat=await fs.promises.stat(professionalExcelMasterFile);
+  const key=fingerprint+":"+masterStat.mtimeMs+":"+masterStat.size;
+  if(!force&&driveLastFingerprint===key)return driveExcel.cleanup();
+  const {output}=await buildProfessionalExcel(req,recipes);
+  try{
+   const result=await driveExcel.sync(output);
+   driveLastFingerprint=key;
+   return result;
+  }finally{await fs.promises.rm(output,{force:true}).catch(()=>{});}
+ })().then(result=>{
+  driveState={...driveState,state:"done",finishedAt:Date.now(),...result};
+  return result;
+ },error=>{
+  driveState={...driveState,state:"error",finishedAt:Date.now()};
+  throw error;
+ }).finally(()=>{driveExportPending=null;});
+ return driveExportPending;
+}
+app.get("/admin/save-excel-drive",(req,res)=>{
+ res.setHeader("Cache-Control","private, no-store");
+ return res.json({success:true,enabled:driveExcelEnabled,...driveState});
+});
+app.post("/admin/save-excel-drive",(req,res)=>{
+ if(!driveExcelEnabled)return res.status(503).json({success:false,error:"Drive eşitleme etkin değil."});
+ syncDriveExcel(true).catch(error=>console.error("DRIVE EXCEL:",error.message));
+ return res.status(202).json({success:true,...driveState});
+});
+if(driveExcelEnabled){
+ const tick=()=>Promise.resolve().then(()=>syncDriveExcel()).catch(error=>console.error("DRIVE EXCEL:",error.message));
+ setTimeout(tick,60000).unref();
+ setInterval(tick,600000).unref();
+}
 
 app.post(
   "/admin/import-images",
@@ -7900,7 +7998,7 @@ app.post(
         fs.renameSync(incomingMasterFile, professionalExcelMasterFile);
       }
 
-      // Recipe cards are generated only by explicit admin actions.
+      // Excel imports do not start card production.
 
       if (req.file && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
@@ -8613,7 +8711,7 @@ app.post("/admin/approve-recipe/:id", async (req, res) => {
     writePendingRecipes(pendingRecipes, "admin-approve");
 
 
-    // Approving a recipe does not start card production.
+    // Recipe approval does not start card production.
 
     console.log("APPROVED FILE:", getApprovedRecipesFile());
 console.log("APPROVED COUNT:", approvedRecipes.length);
@@ -9571,18 +9669,10 @@ httpServer.on("error", (err) => {
   throw err;
 });
 
+// NK_WHEAT_CASE_1
+
 // NK_BREADCRUMB_VALIDATION_1
-function breadcrumbRule(source, lang) {
-  if (!/galeta\s+unu?/iu.test(String(source))) return null;
-  return {
-    en: /\bbread\s*crumbs?\b|\bpanko\b/iu,
-    de: /paniermehl|semmelbrösel|brotbrösel|panko/iu,
-    fr: /chapelure|miettes\s+de\s+pain/iu,
-    es: /pan\s+rallado/iu,
-    pt: /farinha\s+de\s+rosca|pão\s+ralado/iu,
-    ru: /панировочн\S*\s+сухар/iu,
-    ar: /بقسماط|فتات الخبز|خبز مطحون/u,
-    ja: /パン粉/u,
-    zh: /面包屑|面包糠|麵包屑|麵包糠/u
-  }[String(lang || '').toLowerCase()] || null;
+function breadcrumbRule(source,lang) {
+  if(!/galeta\s+unu?/iu.test(String(source))) return null;
+  return {en:/\bbread\s*crumbs?\b|\bpanko\b/iu,de:/paniermehl|semmelbrösel|brotbrösel|panko/iu,fr:/chapelure|miettes\s+de\s+pain/iu,es:/pan\s+rallado/iu,pt:/farinha\s+de\s+rosca|pão\s+ralado/iu,ru:/панировочн\S*\s+сухар/iu,ar:/بقسماط|فتات الخبز|خبز مطحون/u,ja:/パン粉/u,zh:/面包屑|面包糠|麵包屑|麵包糠/u}[lang] || null;
 }
