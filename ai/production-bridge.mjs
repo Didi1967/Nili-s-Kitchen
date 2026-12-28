@@ -3,7 +3,7 @@ import {validateChatPackage} from "./production-chat-package.mjs";
 const SHA=/^[a-f0-9]{40}$/;
 const REPO=/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9_.-]{1,100}$/;
 const MAX_PHOTO=20*1024*1024,MAX_TOTAL=60*1024*1024,MAX_JSON=950000;
-const dateInAlmaty=clock=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).format(clock());
+const dateInAlmaty=clock=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(clock()).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
 function chatUrl(value){
  try{const u=new URL(value);if(u.protocol==="https:"&&u.hostname==="chatgpt.com"&&!u.username&&!u.password&&!u.port&&/^\/(?:g\/[^/]+\/)?c\/[A-Za-z0-9-]+\/?$/.test(u.pathname)){u.search="";u.hash="";return u.href;}}catch{}
  return "";
@@ -34,7 +34,7 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
  function publicStatus(){return {...state,enabled,configured,conversationUrl:url,repo:configured?repo:""};}
  async function tick(){
   if(!configured||busy)return;
-  busy=true;let commit=null;
+  const previous=state;busy=true;state={state:"checking"};let commit=null;
   try{
    const info=await api("");
    if(info.private!==true||info.visibility!=="private"||String(info.full_name).toLowerCase()!==repo.toLowerCase())fail("BRIDGE_NOT_PRIVATE");
@@ -42,7 +42,7 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
    commit=ref.object?.sha;
    if(ref.object?.type!=="commit"||!SHA.test(commit))fail("BRIDGE_INVALID_COMMIT");
    if(studio.list().batches.some(b=>b.bridgeCommit===commit||b.bridgeCommits?.includes(commit))){state={state:"ready",commit};lastAttempt=commit;return;}
-   if(lastAttempt===commit)return;
+   if(lastAttempt===commit){state=previous;return;}
    const object=await api("/git/commits/"+commit);
    const treeSha=object.tree?.sha;
    if(!SHA.test(treeSha))fail("BRIDGE_INVALID_TREE");
@@ -79,6 +79,6 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
    state={state:"attention",code};
   }finally{busy=false;}
  }
- function retry(){if(!busy){lastAttempt=null;state={state:configured?"waiting":"configuration_required"};}return publicStatus();}
+ function retry(){if(!busy){lastAttempt=null;if(configured)void tick();else state={state:enabled?"configuration_required":"disabled"};}return publicStatus();}
  return {tick,status:publicStatus,retry};
 }

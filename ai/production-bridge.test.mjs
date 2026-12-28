@@ -44,3 +44,5 @@ test("no approval or wrong local date never imports",async()=>{
 });
 
 test("bridge accepts a selected three-meal package and imports exactly three photos",async()=>{const {bridge,imported}=fixture({count:3});await bridge.tick();assert.equal(bridge.status().state,"ready");assert.equal(imported[0].photos.size,3);assert.equal(imported[0].payload.items.length,3);});
+
+test("manual retry starts one immediate import; concurrent retry does not duplicate",async()=>{const {bridge,calls,imported}=fixture();const state=bridge.retry();assert.equal(state.state,"checking");assert.equal(bridge.retry().state,"checking");for(let i=0;i<100&&bridge.status().state!=="ready";i++)await new Promise(r=>setTimeout(r,5));assert.equal(bridge.status().state,"ready");assert.equal(imported.length,1);assert.ok(calls.length>0);});

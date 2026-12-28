@@ -22,3 +22,20 @@ test('independent meal selection and ordered request',()=>{
  assert.equal(add.disabled,true);
  assert.match(html,/const mealText=.*meals\.map/);
 });
+
+test('bridge button triggers server retry rather than opening file chooser; local mode still opens it',async()=>{
+ const start=html.indexOf('async function importGitHubPackage('),end=html.indexOf('el("productionPackageFiles").onchange',start);
+ assert.ok(start>=0&&end>start);
+ const btn={textContent:'GitHub’dan al'},file={click(){opened++;}},status={textContent:''};let opened=0,requested=[],loaded=0;
+ const ctx={el:id=>id==='productionPackage'?btn:file,status,latestData:{chatMode:true,bridge:{enabled:true,configured:true}},run:fn=>{ctx.pending=fn();},req:async(route,options)=>{requested.push([route,options]);return {json:async()=>route==='/bridge/retry'?{state:'checking'}:{bridge:{state:'ready'}}};},load:async()=>{loaded++},setInterval:()=>0,clearInterval:()=>{},setTimeout:fn=>fn()};
+ vm.runInNewContext(html.slice(start,end),ctx);
+ btn.onclick();await ctx.pending;assert.equal(opened,0);assert.equal(requested[0][0],'/bridge/retry');assert.equal(requested[0][1].method,'POST');assert.equal(loaded,1);assert.match(status.textContent,/GitHub paketi alındı/);assert.equal(btn.disabled,false);
+ ctx.latestData={chatMode:true,bridge:{enabled:false}};btn.onclick();assert.equal(opened,1);
+ ctx.latestData={chatMode:true,bridge:{enabled:true,configured:false}};btn.onclick();assert.equal(opened,1);
+});
+test('generated chat request includes selective explicit approval and no unwanted photo transfer',()=>{
+ const start=html.indexOf('function startChatRequest(meals)'),end=html.indexOf('async function copyTextFromField',start);
+ let request;
+ vm.runInNewContext(html.slice(start,end)+'\nstartChatRequest([{country:"FR",type:"Et yemeği"},{country:"DE",type:"Atıştırmalık"}]);',{almatyDate:()=>"2026-12-28",latestData:{batches:[],bridge:{enabled:true,repo:"owner/private",conversationUrl:"https://chatgpt.com/"}},countryNames:{of:c=>c},showRequest:s=>{request=s;}});
+ assert.match(request,/varsayılan olarak boş/);assert.match(request,/Seçilen yemekleri GitHub’a aktar/);assert.match(request,/seçilmeyen yemekler ve fotoğraflar aktarılmayacak/);assert.match(request,/appendToDay=true, replaceUnapproved=false/);assert.match(request,/açıkça onay vermeden hiçbir aktarım yapma/);assert.match(request,/FR.*DE/);
+});

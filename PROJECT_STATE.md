@@ -106,3 +106,5 @@
 - Live rclone precheck confirmed canonical ID and lowercase `Hashes.md5`. Updated runtime and installer to accept lowercase/uppercase validated MD5; actual-shape regression and uppercase compatibility pass (5/5). Precheck stopped safely before any deployment.
 
 - 2026-12-28 live: user reported PRECHECK OK, APPLY OK, new Bluehost Admin installed, and authenticated Admin result `Saved to Drive: nilis-kitchen-recipes_2026-12-28_0001.xlsx`. Runtime signals success only after archive and canonical checksum/ID verification. Independent rclone listing also confirmed both canonical and numbered archive exist. Real seven-day expiry not yet observed; Drive tests passed 5/5. Deployed code ref 7317462d37b9e272ced27660639cea6c3a4504de. PR #11 remains separate from live deployment.
+
+- Manual bridge UX correction candidate: configured bridge's Admin button triggers immediate private-repository retry and polls state, disables duplicate clicks and displays elapsed/photo count. File chooser only for non-bridge chat mode. Generated ChatGPT requests now ask for independent unchecked dish selections and explicit subset upload confirmation; append only. No live rollout yet.
