@@ -32,11 +32,11 @@ w=load_workbook(sys.argv[2]);s=w["Yeni Tarif Yükleme"];assert s["C5"].value=="N
  execFileSync(py,["-c",check,path.join(backup,fs.readdirSync(backup)[0]),master]);
  const duplicate=[...row];duplicate[1]="NK-0003";duplicate[42]="different-key";assert.throws(()=>run([duplicate]));assert.deepEqual(fs.readFileSync(master),changed);
 });
-test("automatic Excel sync only reads verified published records and fails independently of publication",t=>{
+test("automatic Excel sync only reads verified published records and fails independently of publication",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-excel-auto-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));const master=path.join(dir,"master.xlsx");fs.writeFileSync(master,"master");
  const draft={"Orijinal Ad":"Meal","Türkçe Ad":"Yemek","Türkçe Açıklama":"Description","Tür":"Soup","Ana Ülke":"Test","Porsiyon":"2","Hazırlık Süresi":"10","Pişirme Süresi":"20","Malzemeler":"Ingredient","Tarif Adımları":"Cook"};
  const item={id:"meal",state:"published",publication:{id:"ai-production-meal",recipeId:"NK-0002"},draft};
  let calls=0;const sync=createProductionExcelSync({masterFile:master,privateDir:dir,studio:{list:()=>({batches:[{items:[item,{...item,id:"pending",state:"review"}]}]})},readApproved:()=>[{id:"ai-production-meal",productionId:"meal",importRecipeId:"NK-0002",systemKey:"ai-production-meal"}],execute:(_py,_args,opts)=>{calls++;const p=JSON.parse(opts.input);assert.equal(p.rows.length,1);assert.equal(p.rows[0][1],"NK-0002");assert.equal(p.rows[0][42],"ai-production-meal");return JSON.stringify({checked:true,added:1,existing:0});}});
- assert.equal(sync.sync().state,"ready");assert.equal(sync.sync().state,"ready");assert.equal(calls,1);
- const failed=createProductionExcelSync({masterFile:master,privateDir:dir,studio:{list:()=>({batches:[{items:[item]}]})},readApproved:()=>[],execute:()=>assert.fail("must not write")});assert.equal(failed.sync().state,"attention");assert.equal(item.state,"published");
+ assert.equal((await sync.sync()).state,"ready");assert.equal((await sync.sync()).state,"ready");assert.equal(calls,1);
+ const failed=createProductionExcelSync({masterFile:master,privateDir:dir,studio:{list:()=>({batches:[{items:[item]}]})},readApproved:()=>[],execute:()=>assert.fail("must not write")});assert.equal((await failed.sync()).state,"attention");assert.equal(item.state,"published");
 });
