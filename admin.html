@@ -3401,11 +3401,13 @@ async function load(){
  el("productionChatRequest").hidden=!chat;
  el("productionChatRequest").disabled=Boolean(bridge?.enabled&&(!bridge.configured||!bridge.conversationUrl));
  el("productionPackage").hidden=!chat;
+ el("productionPackage").textContent=bridge?.enabled?"ChatGPT paketlerini GitHub’dan al":"ChatGPT’de hazırlanan yemek paketlerini yükle";
+ el("productionPackage").disabled=Boolean(bridge?.enabled&&!bridge.configured);
  const legacy=el("legacyRecipeCard")||el("aiRecipeForm")?.closest(".admin-table-card");if(legacy)legacy.hidden=chat;
  for(const url of photoUrls)URL.revokeObjectURL(url);photoUrls=[];root.replaceChildren();
- status.textContent=bridge?.enabled?(!bridge.configured?"Özel aktarım deposu henüz yapılandırılmadı.":!bridge.conversationUrl?"ChatGPT sohbet bağlantısı henüz ayarlanmadı.":bridge.state==="ready"?"Yemek paketi alındı.":bridge.state==="receiving"?"Fotoğraflar alınıyor: "+bridge.received+" / "+bridge.total:bridge.state==="attention"?"Aktarım durdu: "+bridge.code:"Sohbet onayı ve paket bekleniyor; OpenAI API kullanılmaz."):data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
+ status.textContent=bridge?.enabled?(!bridge.configured?"Özel aktarım deposu henüz yapılandırılmadı.":!bridge.conversationUrl?"ChatGPT sohbet bağlantısı henüz ayarlanmadı.":bridge.state==="ready"?"Yemek paketi alındı.":bridge.state==="checking"?"GitHub paketi kontrol ediliyor…":bridge.state==="receiving"?"Fotoğraflar alınıyor: "+bridge.received+" / "+bridge.total:bridge.state==="attention"?"Aktarım durdu: "+bridge.code:"Sohbet onayı ve paket bekleniyor; OpenAI API kullanılmaz."):data.enabled?(chat?"Yarı otomatik mod etkin — tarif/fotoğraf için API kullanılmaz.":"Otomasyon etkin"):"Otomasyon kapalı";
  if(data.excelSync?.state==="attention")root.append(node("p","Excel eşitleme durdu; tarif yayınları korunuyor. Ana dosya yerleşimi veya mevcut kayıt çakışması kontrol edilmeli."));
- if(bridge?.enabled&&bridge.state==="attention")root.append(button("Aktarımı tekrar kontrol et",async()=>{await req("/bridge/retry",{method:"POST"});await load()}));
+ if(bridge?.enabled&&bridge.state==="attention")root.append(button("Aktarımı tekrar kontrol et",async()=>{await importGitHubPackage(el("productionPackage"))}));
  const finished=[];let activeCount=0;
  for(const batch of [...data.batches].reverse()){
   const active=batch.items.filter(i=>!["published","rejected","video_approved"].includes(i.state));
@@ -3563,7 +3565,7 @@ function startChatRequest(meals){
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
  const mealText="Kesin yemek listesi (her satır için tam bir farklı yemek, ülke ve tür eşleşmesini değiştirme): "+meals.map((m,i)=>(i+1)+". "+countryNames.of(m.country)+" ("+m.country+") — "+m.type).join("; ");
  const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. Yemeğe özel hazırlama ve pişirme, 6.0–8.0s yalnız fotoğraf kalitesinde sunum. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
- const task=bridge?.enabled?baseTask+" Ben OK demeden hiçbir aktarım yapma. OK sonrası yalnızca özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki "+count+" eşleşen fotoğrafı aktar. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü. "+(append?"appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. ":"")+"Seedance veya yayın başlatma.":baseTask;
+ const task=bridge?.enabled?baseTask+" Hazırladığın gerçek yemeklerin adlarını ve görsellerini göster; her yemeğin yanında varsayılan olarak boş, birbirinden bağımsız seçim kutusu ve altta seçilen sayısını gösteren ‘Seçilen yemekleri GitHub’a aktar’ tuşu sun. Hiç seçim yoksa tuş devre dışı olsun. Bu tuş, seçili yemeklerin tam adlarını ve paket tarihini içeren yeni açık aktarım onayı mesajı göndermeli; arayüz mümkün değilse sadece seçili yemeklerin numaralarıyla yazılı onay iste. Ben açıkça onay vermeden hiçbir aktarım yapma. Onay sonrası yalnız seçtiğim yemekleri özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki eşleşen fotoğrafları aktar; seçilmeyen yemekler ve fotoğraflar aktarılmayacak. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü, appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. Başarılı commit ve fotoğraf sayılarını doğrulayıp haber ver; Seedance veya yayın başlatma.":baseTask;
  showRequest(task,bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/");
 };
 async function copyTextFromField(field){
@@ -3585,7 +3587,36 @@ function showRequest(task,url){
  const download=node("button","İsteği TXT indir");download.type="button";download.onclick=()=>{const u=URL.createObjectURL(new Blob([task],{type:"text/plain;charset=utf-8"}));const a=node("a");a.href=u;a.download="Nili-uretim-istegi.txt";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);};
  panel.append(field,copy,open,download,feedback);status.textContent="Üretim isteği hazır. Henüz gönderilmedi.";panel.scrollIntoView?.({block:"nearest"});
 }
-el("productionPackage").onclick=()=>el("productionPackageFiles").click();
+async function importGitHubPackage(trigger){
+ const original=trigger.textContent;
+ trigger.disabled=true;
+ const started=Date.now(),deadline=started+20*60*1000;
+ let state={state:"checking"};
+ function draw(){
+  const elapsed=Math.floor((Date.now()-started)/1000);
+  trigger.textContent="GitHub’dan alınıyor… ("+elapsed+" sn)";
+  status.textContent=state.state==="receiving"?"Fotoğraflar alınıyor: "+state.received+" / "+state.total+" · "+elapsed+" sn":"GitHub paketi kontrol ediliyor… "+elapsed+" sn";
+ }
+ draw();const timer=setInterval(draw,1000);
+ try{
+  state=await (await req("/bridge/retry",{method:"POST"})).json();
+  while(["checking","receiving"].includes(state.state)){
+   draw();
+   if(Date.now()>deadline)throw Error("Aktarım hâlâ sürüyor. Durumu sayfayı yenileyerek kontrol edin.");
+   await new Promise(resolve=>setTimeout(resolve,2500));
+   state=(await (await req()).json()).bridge||{state:"attention",code:"BRIDGE_STATUS_MISSING"};
+  }
+  await load();
+  if(state.state==="attention")status.textContent="Aktarım durdu: "+(state.code||"BRIDGE_FAILED");
+  else if(state.state==="waiting")status.textContent="Bugün için onaylı yeni paket bulunamadı.";
+  else if(state.state==="ready")status.textContent="GitHub paketi alındı. Yemek listesini kontrol edin.";
+  else if(state.state==="configuration_required"||state.state==="disabled")status.textContent="GitHub aktarımı yapılandırılmamış.";
+ }finally{clearInterval(timer);trigger.disabled=Boolean(latestData?.bridge?.enabled&&!latestData.bridge.configured);trigger.textContent=original;}
+}
+el("productionPackage").onclick=()=>{
+ if(latestData?.bridge?.enabled){if(latestData.bridge.configured)run(()=>importGitHubPackage(el("productionPackage")));return;}
+ if(latestData?.chatMode)el("productionPackageFiles").click();
+};
 el("productionPackageFiles").onchange=()=>run(async()=>{
  const input=el("productionPackageFiles"),files=[...input.files];input.value="";
  if(!files.length)return;
