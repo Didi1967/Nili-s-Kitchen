@@ -124,3 +124,6 @@
 
 - All Videos archive candidate: admin-only paginated read-only metadata across all production dates/providers; active 24-hour view preserved. Current meal outputs (not rejected/cancelled or retired prior attempts); archived MP4/cover playback on demand, old links may be expired. No generation, publishing or data edits. Pending live approval.
  - Validation: 33/33 studio tests passed, Admin and route syntax checked. No live deployment.
+
+- New classic cooking setting standard candidate: full real working kitchen visible behind chef during 0–6s, layered shelves/cookware/stove/hood, natural lighting, no blank wall; same physical continuity, only finished dish from 6–8s. New Admin requests use optional versioned root kitchenStandard:1 with strict positive/negative blocks; legacy packages and already approved prompts unchanged. Automated editor also validates setting. No paid generation or deployment.
+ - Validation: 35 studio/master-prompt tests plus 8 bridge/integration tests passed; Admin and new modules syntax passed. Versioned rule rejects marked new prompts missing either exact kitchen block. Existing legacy packs remain compatible.
