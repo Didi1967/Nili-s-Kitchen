@@ -3394,6 +3394,17 @@ async function req(suffix="",options={}){
 }
 async function act(id,action,body){await req("/"+encodeURIComponent(id)+"/"+action,{method:"POST",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});await load()}
 async function run(fn,trigger){if(busy)return;busy=true;const feedback=trigger?.closest("article")?.querySelector("[data-action-feedback]");if(feedback)feedback.textContent="İşlem sürüyor…";try{await fn();if(feedback?.isConnected)feedback.textContent=""}catch(e){status.textContent=e.message;if(feedback?.isConnected)feedback.textContent=e.message}finally{busy=false}}
+async function appendArchivedPlayer(item,container){
+ const player=node("div");player.style.cssText="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:10px 0";
+ const video=node("video");video.controls=true;video.playsInline=true;video.preload="none";video.setAttribute("aria-label",item.dish+" videosu");video.style.cssText="display:block;width:min(100%,236px);aspect-ratio:9/16;max-height:420px;object-fit:contain;background:#111;border-radius:8px";
+ if(item.mediaAvailable){try{const r=await req("/"+encodeURIComponent(item.id)+"/cover");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);video.poster=url;}catch{}}
+ let loaded=false;
+ const play=button("Videoyu izle",async()=>{
+  if(!loaded){const r=await req("/"+encodeURIComponent(item.id)+"/video-file");const url=URL.createObjectURL(await r.blob());photoUrls.push(url);video.src=url;loaded=true;}
+  await video.play().catch(()=>{});play.textContent="Videoyu tekrar oynat";
+ });
+ player.append(video,play);container.append(player);return play;
+}
 async function load(){
  const data=await (await req()).json();latestData=data;const progress=await (await req("/progress")).json();const progressById=new Map(progress.items.map(x=>[x.id,x]));
  const chat=Boolean(data.chatMode),bridge=data.bridge;
@@ -3485,9 +3496,9 @@ async function load(){
     button("Sadece tarifi iptal et",async()=>{if(confirm("Tarif iptal edilir, video Instagram için korunur."))await act(i.id,"cancel-part",{part:"recipe"})},!canCancel||i.recipeCancelled||i.videoCancelled),
     button("Sadece videoyu iptal et",async()=>{if(confirm("Video iptal edilir; tarif ayrı onaya geçer. Gönderilmiş ücretli iş durdurulamaz."))await act(i.id,"cancel-part",{part:"video"})},!canCancel||i.recipeCancelled||i.videoCancelled||paidActive),
     button("Yemeğin tamamını iptal et",async()=>{if(confirm("Yemeği, tarifi ve videoyu iptal et?"))await act(i.id,"cancel-part",{part:"all"})},!canCancel||paidActive));
-   if(i.localVideo&&!i.videoCancelled){secondary.append(button("Arşivdeki videoyu izle",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/video-file");const u=URL.createObjectURL(await r.blob());photoUrls.push(u);const video=node("video");video.src=u;video.controls=true;video.style.cssText="max-width:100%;max-height:420px;display:block";card.append(video);await video.play().catch(()=>{});}));for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapak görseli indir","jpg"]])secondary.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
+   if(i.localVideo&&!i.videoCancelled){await appendArchivedPlayer(i,card);for(const [suffix,label,ext] of [["video-file","MP4 indir","mp4"],["cover","Instagram kapak görseli indir","jpg"]])secondary.append(button(label,async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));}
    if(["review","recipe_review"].includes(i.state)){
-    try{const u=new URL(i.videoUrl);if(u.protocol==="https:"){
+    try{const u=new URL(i.videoUrl);if(!i.localVideo&&!i.videoCancelled&&u.protocol==="https:"){
      const link=node("a","Videoyu izle");link.href=u.href;link.target="_blank";link.rel="noopener noreferrer";card.append(link);
      const video=node("video");video.src=u.href;video.controls=true;video.preload="none";video.style.cssText="display:block;max-height:420px;max-width:100%;margin:8px 0";card.append(video);
     }}catch{}
@@ -3526,6 +3537,7 @@ async function load(){
       const r=await req("/"+encodeURIComponent(i.id)+"/"+suffix);const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.dish.replace(/[^\p{L}\p{N}._ -]/gu,"_")+"."+ext;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);
      }));
     }row.append(actions);
+    if(archived)await appendArchivedPlayer(i,row);
     if(!archived){const fallback=node("details");fallback.append(node("summary","Eksik eski MP4'ü arşivle"));const file=node("input");file.type="file";file.accept="video/mp4,.mp4";fallback.append(node("p","İndirme mevcut videoyu kurtaramazsa yalnızca orijinal MP4'ü yükleyin."),file,button("MP4 arşivle",async()=>{if(!file.files[0])throw Error("Orijinal MP4 dosyasını seçin.");const f=new FormData();f.append("video",file.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));row.append(fallback);}
    }else row.append(node("p","Sadece tarif yayınlandı; video iptal edildi."));
    row.append(feedback);recent.append(row);

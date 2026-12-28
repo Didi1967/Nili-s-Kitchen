@@ -119,3 +119,5 @@
  - Fast candidate: 32/32 studio tests and syntax checks passed; Google declares fixed quota support, project entitlement and final cost still need verification before enabling either Veo model.
 
 - Backend release 1028264: user reported APPLY OK, API HTTP 200. Google ADC and billing verified by user. First Cartola Fast test initiated by Admin; actual queue provider/result pending verification. Fixed misleading hard-coded Seedance progress labels in Admin only; no backend changes. Inline script syntax passed.
+
+- Admin archive player: existing local Veo/manual/Seedance MP4 now shown inline with cover (GET) and user-triggered playback (one cached MP4 GET); also in recent completed cards. No production submission or publication calls. Syntax and mocked playback test passed. User reports generated video; actual MP4 remains to be verified in live Admin.
