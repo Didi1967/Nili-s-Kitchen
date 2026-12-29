@@ -125,7 +125,7 @@ export const STANDARD_CARD_CSS=`
 `;
 export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,countryLabel}) {
  const l=CARD_LABELS[lang];if(!l)throw Error("Unsupported language");
- const logo=absoluteAsset("/logo-transparent.png",assetBase);
+ const logo=absoluteAsset("/standard-card-logo.png",assetBase);
  const image=absoluteAsset(photo,assetBase);if(!image||!logo)throw Error("Recipe photo unavailable");
  const flagUrl=absoluteAsset(flag,assetBase);
  const title=clean(raw.originalTitle||raw.originalName||raw.adminTitleTr||raw.title);
