@@ -25,18 +25,18 @@ test("Omni submits 8s 720p with original logo and finished dish and polls existi
  const b=requests[0].body;
  assert.equal(b.model,"gemini_omni_flash_1.2");assert.equal(b.duration,8);assert.equal(b.ratio,"720:1280");
  assert.deepEqual(b.references,[{uri:"data:image/png;base64,bG9nbw=="},{uri:"data:image/jpeg;base64,anBlZw=="}]);assert.equal(requests[0].headers["X-Runway-Version"],"2024-11-06");
- assert.match(prompt,/6.0–8.0s/);assert.match(prompt,/logo only once on left chest/);
+ assert.match(prompt,/7.0–8.0s/);assert.match(prompt,/logo only once on left chest/);
  assert.deepEqual(await createRunway({...opts,paidApproved:false}).status(id),{status:"succeeded",videoBytes:Buffer.from("mp4")});
 });
 test("Legacy Runway 10s prompt is adjusted on a new submission only",async()=>{
  const {client,requests}=mock("runway");
- const old=partnerPrompt(item,"runway",action).replace("identity. 8s. ","identity. 10s. ").replace("6.0–8.0s exclusively stunning","8.0–10.0s exclusively stunning");
+ const old=partnerPrompt(item,"runway",action).replace("identity. 8s. ","identity. 10s. ").replace("7.0–8.0s exclusively stunning","8.0–10.0s exclusively stunning");
  await client.submit({prompt:old,referencePhoto:photo});
  const b=requests[0].body;assert.equal(b.duration,8);assert.match(b.promptText,/identity\. 8s\./);assert.match(b.promptText,/6.0–8.0s/);assert(!b.promptText.includes("10.0s"));
 });
 test("Runway uses only opening frame, 8s and prompt <=1000",async()=>{
  const {client,requests}=mock("runway"),prompt=partnerPrompt(item,"runway",action);
- assert(prompt.length<=1000);assert.match(prompt,/6.0–8.0s/);assert.throws(()=>partnerPrompt(item,"runway","a".repeat(1000)),/too long/);
+ assert(prompt.length<=1000);assert.match(prompt,/7.0–8.0s/);assert.match(prompt,/Straight-on eye-level frontal camera/);assert.match(prompt,/physically added/);assert.throws(()=>partnerPrompt(item,"runway","a".repeat(1000)),/too long/);
  await client.submit({prompt,referencePhoto:photo});
  const b=requests[0].body;assert.equal(b.model,"gen4_turbo");assert.equal(b.duration,8);assert.equal(b.ratio,"720:1280");assert.equal(b.promptImage,"data:image/jpeg;base64,anBlZw==");assert(!("references" in b));
 });
