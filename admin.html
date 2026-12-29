@@ -1712,10 +1712,11 @@ async function openRecipeCardLanguages(id) {
     if(!response.ok || !data.success) throw new Error(data.error || "Kartlar yüklenemedi");
     const approvedCount = (data.cards || []).filter(card => card.url && card.status !== "rejected").length;
     const rowCountButton = document.querySelector(`[data-recipe-card-count-id="${CSS.escape(String(id))}"]`);
-    if(rowCountButton) rowCountButton.textContent = `Kartlar ${approvedCount}/10`;
+    const dynamicCount=(data.cards||[]).filter(card=>card.standardActive).length;
+    if(rowCountButton) rowCountButton.textContent = `Kartlar ${approvedCount}/10 · Yeni ${dynamicCount}/10`;
     modal.innerHTML = `<section style="max-width:1180px;margin:auto;padding:22px;border-radius:24px;background:#fffaf3">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px">
-        <div><h2 style="margin:0">${adminEscape(data.title || id)}</h2><small>${adminEscape(id)}</small></div>
+        <div><h2 style="margin:0">${adminEscape(data.title || id)}</h2><small>${adminEscape(id)} · Yeni standart ${dynamicCount}/10</small></div>
         <div class="approved-row-actions">
           <button type="button" onclick="setRecipeLanguageModalSelection(true)">Tümünü seç</button>
           <button type="button" onclick="setRecipeLanguageModalSelection(false)">Seçimi temizle</button>
@@ -1731,8 +1732,10 @@ async function openRecipeCardLanguages(id) {
         return `<article class="recipe-card-queue-item">
           <label style="display:flex;align-items:center;gap:8px;font-weight:800"><input type="checkbox" name="recipeLanguageModalSelection" value="${adminEscape(card.lang)}" ${hasCard ? "" : "checked"}> ${adminEscape(card.lang.toUpperCase())} seç</label>
           ${hasCard ? `<a class="recipe-card-queue-preview" href="${adminEscape(imageUrl)}" target="_blank" rel="noopener"><img src="${adminEscape(imageUrl)}" alt="${adminEscape(card.lang)}"></a>` : `<div class="recipe-card-queue-preview" style="display:grid;place-items:center;aspect-ratio:1">Kart yok</div>`}
-          <div class="recipe-card-queue-meta"><strong>${adminEscape(card.lang.toUpperCase())}</strong><small>${adminEscape(card.status)}</small></div>
+          <div class="recipe-card-queue-meta"><strong>${adminEscape(card.lang.toUpperCase())}</strong><small>${adminEscape(card.status)} · ${card.standardActive ? "Yeni standart aktif" : (hasCard ? "Eski kart korunuyor" : "Yeni standart bekliyor")}</small></div>
           <div class="approved-row-actions">
+            <button class="primary" type="button" onclick='previewDynamicStandardCard(${JSON.stringify(id)},${JSON.stringify(card.lang)})'>Yeni standardı önizle</button>
+            ${card.standardActive ? `<button type="button" onclick='disableDynamicStandardCard(${JSON.stringify(id)},${JSON.stringify(card.lang)})'>Eski karta dön</button>` : ""}
             ${hasCard ? `<button type="button" onclick='downloadQueueRecipeCard(${JSON.stringify(card.url)},${JSON.stringify((data.title || id) + "-" + card.lang)})'>İndir</button>` : ""}
             ${hasCard || card.status !== "missing" ? `<button class="danger" type="button" onclick='deleteRecipeCard(${JSON.stringify(id)},${JSON.stringify(card.lang)})'>Bu kartı sil</button>` : ""}
           </div>
@@ -1742,6 +1745,42 @@ async function openRecipeCardLanguages(id) {
   } catch(error) {
     modal.innerHTML = `<div style="max-width:700px;margin:auto;padding:22px;border-radius:24px;background:#fffaf3">${adminEscape(error.message)}</div>`;
   }
+}
+
+async function previewDynamicStandardCard(id,lang){
+  const old=document.getElementById("dynamicStandardCardPreview");if(old)old.remove();
+  const modal=document.createElement("div");modal.id="dynamicStandardCardPreview";
+  modal.style.cssText="position:fixed;inset:0;z-index:12000;background:#172033aa;padding:12px;overflow:auto";
+  modal.innerHTML='<section style="max-width:1000px;margin:auto;background:#fffaf3;border-radius:16px;padding:15px"><p>Yeni standart hazırlanıyor…</p><button type="button">Kapat</button></section>';
+  modal.querySelector("button").onclick=()=>modal.remove();
+  document.body.appendChild(modal);
+  try{
+    const response=await adminFetch(`${API_BASE}/admin/recipe-card/${encodeURIComponent(id)}/${encodeURIComponent(lang)}/standard-preview`,{method:"POST"});
+    const data=await response.json();if(!response.ok||!data.success)throw Error(data.error||"Önizleme hazırlanamadı");
+    if(!modal.isConnected)return;
+    const box=modal.querySelector("section");
+    box.innerHTML='<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><strong>Yeni standart · '+adminEscape(lang.toUpperCase())+'</strong><div><button class="primary" id="nkStdApprove" type="button">Bu dilde etkinleştir</button> <button id="nkStdClose" type="button">Kapat</button></div></div>';
+    const frame=document.createElement("iframe");frame.title="Yeni standart kart önizlemesi";frame.setAttribute("sandbox","");frame.style.cssText="display:block;width:100%;height:76vh;border:0;background:#fffaf3;margin-top:10px";
+    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3">'+data.html;
+    box.appendChild(frame);
+    box.querySelector("#nkStdClose").onclick=()=>modal.remove();
+    const button=box.querySelector("#nkStdApprove");
+    button.onclick=async()=>{button.disabled=true;try{
+      const approval=await adminFetch(`${API_BASE}/admin/recipe-card/${encodeURIComponent(id)}/${encodeURIComponent(lang)}/standard-approve`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:data.token})});
+      const result=await approval.json();if(!approval.ok||!result.success)throw Error(result.error||"Etkinleştirme başarısız");
+      modal.remove();document.getElementById("recipeCardLanguagesModal")?.remove();
+      alert(lang.toUpperCase()+" yeni standart etkin. Eski kart korundu.");
+      await loadApprovedRecipeManager(approvedRecipePage);
+    }catch(error){alert(error.message);button.disabled=false;}};
+  }catch(error){if(modal.isConnected){modal.querySelector("p").textContent=error.message;}}
+}
+async function disableDynamicStandardCard(id,lang){
+ if(!confirm("Bu dilde eski karta dönülsün mü? Eski kart silinmeyecek."))return;
+ try{
+  const response=await adminFetch(`${API_BASE}/admin/recipe-card/${encodeURIComponent(id)}/${encodeURIComponent(lang)}/standard-disable`,{method:"POST"});
+  const result=await response.json();if(!response.ok||!result.success)throw Error(result.error||"İşlem başarısız");
+  document.getElementById("recipeCardLanguagesModal")?.remove();await loadApprovedRecipeManager(approvedRecipePage);
+ }catch(error){alert(error.message);}
 }
 
 async function deleteRecipeCard(id, lang, skipConfirm = false) {
