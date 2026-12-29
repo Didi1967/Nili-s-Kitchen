@@ -81,3 +81,10 @@ test("stale stored translation after semantic edit falls back instead of showing
  raw.adminIngredientsTr="400 g un\n2 adet yumurta";
  assert.throws(()=>readyTranslation({raw,localized:loc,lang:"en",recipeSteps:steps,validate,provider:"local"}));
 });
+
+test("footer is outside the only scroll container and full card uses viewport height",()=>{
+ const raw=sample();const html=buildStandardCard({raw,localized:sourceText(raw),lang:"tr",photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Türkiye"});
+ assert.match(html,/<\/div><footer class="nk-std-footer">/);
+ assert.match(html,/height:calc\(100dvh - var\(--nk-header-offset,60px\)\)/);
+ assert.match(html,/\.nk-std-scroll\{flex:1 1 0;min-height:0;overflow:auto/);
+});
