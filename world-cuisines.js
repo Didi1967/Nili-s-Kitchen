@@ -722,7 +722,6 @@ async function openRecipe(index){
           const backLabel=String(nav.previous||"Back").replace(/[←→]/g,"").trim();
           const pageBody=$("recipeFullPageBody");
           pageBody.innerHTML='<nav class="recipe-card-viewer-nav" aria-label="Recipe navigation"><button type="button" onclick="closeModal()">← '+esc(backLabel)+'</button><button type="button" onclick="closeWorldRecipeToHome()">'+esc(nav.home||t.home||"Home")+' ⌂</button></nav>'+payload.html;
-          pageBody.querySelector('.nk-std-card')?.addEventListener('change',e=>{if(e.target.matches('.nk-std-switch'))e.currentTarget.querySelector('.nk-std-scroll').scrollTop=0;});
           $("recipeFullPage").setAttribute("aria-hidden","false");
           document.body.classList.add("recipe-full-page-open");
           history.replaceState(null,"",`${location.pathname}?lang=${lang}#recipe-${encodeURIComponent(recipe.id||index)}`);
