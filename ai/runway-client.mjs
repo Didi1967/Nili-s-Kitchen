@@ -6,13 +6,21 @@ const MODEL={omni:"gemini_omni_flash_1.2",runway:"gen4_turbo"};
 const LIMIT={omni:4000,runway:1000};
 const BASE="https://api.dev.runwayml.com/v1";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export function partnerPrompt(item,kind,action){
- if(!PARTNER_KINDS.includes(kind)||typeof action!=="string"||!action.trim())throw Error("Provider prompt required");
+export function partnerPromptText(item,kind,action){
  const omni=kind==="omni";
  const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 8s. ")+
  "9:16 photorealistic "+item.dish+" ("+item.country+"). 35-year-old female chef, uncovered head, long tied-back hair, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, name right chest, flag right upper sleeve. No other branding or headwear. Bright modern light-toned equipped kitchen, shelves, appliances, daylight. Straight-on eye-level frontal camera, face and hands visible, no side/diagonal. Move from first frame. "+
  "Authentic preparation: "+action.trim()+". Show each ingredient physically added before appearing; no teleporting, vanishing or impossible changes. Real hands and heat. "+
  "7.0–8.0s"+" exclusively stunning plated finished dish, static food photography; no chef, logo, text or overlays. "+(omni?"Natural cooking sounds only, no music.":"");
+ return prompt;
+}
+export function partnerActionLimit(item,kind){
+ if(!PARTNER_KINDS.includes(kind))throw Error("Unknown video provider");
+ return Math.max(0,LIMIT[kind]-partnerPromptText(item,kind,"").length);
+}
+export function partnerPrompt(item,kind,action){
+ if(!PARTNER_KINDS.includes(kind)||typeof action!=="string"||!action.trim())throw Error("Provider prompt required");
+ const prompt=partnerPromptText(item,kind,action);
  if(prompt.length>LIMIT[kind])throw Error("Provider prompt too long");
  return prompt;
 }
