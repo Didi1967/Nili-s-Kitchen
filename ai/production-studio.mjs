@@ -3,7 +3,7 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
 import {validateChatPackage,validateRecipeDraft} from "./production-chat-package.mjs";
-import {PARTNER_KINDS,partnerPrompt} from "./runway-client.mjs";
+import {PARTNER_KINDS,partnerPrompt,automaticPartnerAction} from "./runway-client.mjs";
 const archivedKinds=["veo","veo-fast",...PARTNER_KINDS];
 import {validateMasterPrompt} from "./video-master-prompt.mjs";
 
@@ -144,7 +144,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  adminList:()=>{
   const jobs=new Map(queue.list().map(j=>[j.id,j])),now=clock().getTime();
   const view=structuredClone(data);
-  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);delete i.previousDraft;return [{...i,archiveAt:expires,mediaAvailable:available.video&&available.cover,reelsCaption:reelsCaption(i)}];})})).filter(b=>b.items.length);
+  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);delete i.previousDraft;return [{...i,providerActionDefaults:Object.fromEntries(PARTNER_KINDS.map(kind=>[kind,automaticPartnerAction(i,kind)])),archiveAt:expires,mediaAvailable:available.video&&available.cover,reelsCaption:reelsCaption(i)}];})})).filter(b=>b.items.length);
   // Superseded/replaced proposals remain server-side history, not active Admin data.
   delete view.supersededBatches;return view;
  },
@@ -216,8 +216,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  if(append&&existing){
   const matched=items.map(item=>existing.items.find(i=>key(i.dish)===key(item.dish)&&key(i.country)===key(item.country)));
   if(matched.some(Boolean)){
-   if(!matched.every((i,n)=>i&&i.state==="proposed"&&!i.approvedAt&&i.chatPackage&&i.photoFile===items[n].photoFile&&JSON.stringify(i.draft)===JSON.stringify(items[n].draft)&&i.videoPrompt===items[n].videoPrompt))throw Error("Duplicate ChatGPT package title");
-   return {date,items:matched.map(i=>({id:i.id,photoFile:i.photoFile,photoReady:i.photoReady}))};
+   if(!matched.every((i,n)=>i&&i.state==="proposed"&&!i.approvedAt&&i.chatPackage&&i.photoFile===items[n].photoFile&&JSON.stringify(i.draft)===JSON.stringify(items[n].draft)&&i.videoPrompt===items[n].videoPrompt&&i.runwayFrameFile===items[n].runwayFrameFile&&JSON.stringify(i.providerActions)===JSON.stringify(items[n].providerActions)))throw Error("Duplicate ChatGPT package title");
+   return {date,items:matched.map(i=>({id:i.id,photoFile:i.photoFile,photoReady:i.photoReady,runwayFrameFile:i.runwayFrameFile,runwayFrameReady:i.runwayFrameReady}))};
   }
  }
  const history=[...data.batches.filter(b=>append||b!==existing),...(data.supersededBatches||[])];
@@ -233,7 +233,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   const previous=existing?.items.find(i=>key(i.dish)===key(item.dish)&&key(i.country)===key(item.country));
   if(previous?.state==="rejected")throw Error("Previously rejected dish");
   // Never replace a previously uploaded photo automatically.
-  prepared.push({...item,id:previous?.id||randomUUID(),state:previous?.state==="rejected"?"rejected":"proposed",photoReady:Boolean(previous?.photoReady),previewState:previous?.photoReady?"ready":"awaiting_upload",chatPackage:true});
+  prepared.push({...item,id:previous?.id||randomUUID(),state:previous?.state==="rejected"?"rejected":"proposed",photoReady:Boolean(previous?.photoReady),runwayFrameReady:Boolean(previous?.runwayFrameReady),previewState:previous?.photoReady?"ready":"awaiting_upload",chatPackage:true});
  }
  if(existing&&append){existing.items.push(...prepared);delete existing.notifiedAt;delete existing.notificationAttemptAt;}else if(existing){
   const same=existing.items.length===prepared.length&&prepared.every(i=>existing.items.some(o=>o.id===i.id));
@@ -245,7 +245,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   existing.items=prepared;
  }else data.batches.push({date,items:prepared});
  delete data.previewBlock;save();
- return {date,items:prepared.map(i=>({id:i.id,photoFile:i.photoFile,photoReady:i.photoReady}))};
+ return {date,items:prepared.map(i=>({id:i.id,photoFile:i.photoFile,photoReady:i.photoReady,runwayFrameFile:i.runwayFrameFile,runwayFrameReady:i.runwayFrameReady}))};
  }),
  // Import the whole approved package under one lock. No partial batch is visible.
  importBridgePackage:({payload,photos,commit})=>locked(async()=>{
@@ -256,7 +256,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   if(append&&payload.replaceUnapproved===true)throw Error("Different daily batch");
   if(!append&&existing?.items.some(i=>i.approvedAt||!["proposed","rejected"].includes(i.state)))throw Error("Batch already approved");
   const items=validateChatPackage(payload);
-  if(!(photos instanceof Map)||photos.size!==items.length||!items.every(i=>Buffer.isBuffer(photos.get(i.photoFile))))throw Error("Invalid bridge photo set");
+  const expectedFiles=items.flatMap(i=>[i.photoFile,...(i.runwayFrameFile?[i.runwayFrameFile]:[])]);
+  if(!(photos instanceof Map)||photos.size!==expectedFiles.length||!expectedFiles.every(name=>Buffer.isBuffer(photos.get(name))))throw Error("Invalid bridge photo set");
   if(typeof savePhoto!=="function"||typeof photoPath!=="function")throw Error("Preview unavailable");
   const history=[...data.batches.filter(b=>append||b!==existing),...(data.supersededBatches||[])];
   const oldKeys=new Set(history.flatMap(b=>b.items.flatMap(i=>[i.dish,i.draft?.["Türkçe Ad"]].map(key).filter(Boolean))));
@@ -281,6 +282,12 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
     created.push(file);
     await savePhoto(item.id,photos.get(item.photoFile));
     if(!fs.existsSync(file))throw Error("Photo save failed");
+    if(item.runwayFrameFile){
+     if(typeof saveFrame!=="function"||typeof framePath!=="function")throw Error("Runway frame required");
+     const target=framePath(item.id);if(fs.existsSync(target))throw Error("Photo identity collision");
+     created.push(target);await saveFrame(item.id,photos.get(item.runwayFrameFile));
+     if(!fs.existsSync(target))throw Error("Photo save failed");item.runwayFrameReady=true;
+    }
    }
    if(existing&&append){
     existing.bridgeCommits=[...new Set([...(existing.bridgeCommits||[]),existing.bridgeCommit].filter(Boolean))];existing.items.push(...prepared);existing.bridgeCommit=commit;delete existing.notifiedAt;delete existing.notificationAttemptAt;
@@ -307,13 +314,13 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
    if(["proposed","review","attention","gemini"].includes(i.state)&&!i.publication&&!i.videoCancelled&&!i.localVideo)changes.push([i,correction.videoPrompt]);else skipped.push(i.dish);
   }
   const before=structuredClone(data);
-  try{for(const [i,prompt] of changes)i.videoPrompt=prompt;save();}
+  try{for(const [i,prompt] of changes){i.videoPrompt=prompt;delete i.providerActions;}save();}
   catch(error){data=before;throw error;}
   return {updated:changes.length,skipped};
  }),
  setVideoPrompt:(id,prompt)=>locked(async()=>{
   const i=find(id);if(!editable(i))throw Error("Cannot change prompt");
-  validateMasterPrompt(prompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});i.videoPrompt=prompt;save();return structuredClone(i);
+  validateMasterPrompt(prompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});i.videoPrompt=prompt;delete i.providerActions;save();return structuredClone(i);
  }),
  attachRunwayFrame:(id,bytes)=>locked(async()=>{
   const i=find(id);if(!chooseVideo(i)||!saveFrame)throw Error("Not proposed");
@@ -324,7 +331,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   const i=find(id);if(!chatMode||!chooseVideo(i)||!i.draft||!i.photoReady||!i.chatPackage)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   if(kind==="runway"&&(!framePath||!i.runwayFrameReady||!fs.existsSync(framePath(id))))throw Error("Runway frame required");
-  const prompt=partnerPrompt(i,kind,action);await duplicate(i);
+  const prompt=partnerPrompt(i,kind,action===undefined?automaticPartnerAction(i,kind):action);await duplicate(i);
   return startVideo(i,kind,"approved",prompt);
  }),
  approveVeo:(id,kind="veo")=>locked(async()=>{

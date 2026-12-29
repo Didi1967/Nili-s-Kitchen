@@ -482,3 +482,15 @@ test("Admin recovery controls and collapsed recent history match backend routes"
  assert.match(html,/const recent=node\("details"\);recent\.dataset\.recentCompleted/);
  assert.match(html,/recentOpen=false/);assert.match(html,/Son 24 saat yemekler/);
 });
+
+test("chat bridge imports supplemental Runway opening frame atomically and uses prepared prompt",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-ready-frame-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const framePath=id=>path.join(dir,id+".frame"),photoPath=id=>path.join(dir,id+".jpg");
+ const {studio,counts}=fixture(t,{chatMode:true,partnerConfigured:()=>true,framePath,saveFrame:async(id,b)=>fs.writeFileSync(framePath(id),b,{flag:"wx"}),photoPath,savePhoto:async(id,b)=>fs.writeFileSync(photoPath(id),b,{flag:"wx"})});
+ const p={...chatPackage(),date:"2026-12-24"};p.items=p.items.slice(0,1);p.items[0].videoPrompt=validMaster();p.items[0].runwayFrameFile="opening.png";p.items[0].providerActions={runway:"Fry the food and plate it",omni:"Prepare and cook the dish"};
+ const photos=new Map([[p.items[0].photoFile,Buffer.from("food")],["opening.png",Buffer.from("frame")]]);
+ await assert.rejects(studio.importBridgePackage({payload:p,photos:new Map([[p.items[0].photoFile,Buffer.from("food")]]),commit:"a".repeat(40)}),/Invalid bridge photo set/);
+ const b=await studio.importBridgePackage({payload:p,photos,commit:"a".repeat(40)}),id=b.items[0].id;
+ const item=studio.adminList().batches[0].items[0];assert.equal(item.runwayFrameReady,true);assert.equal(item.providerActionDefaults.runway,"Fry the food and plate it");assert.equal(fs.readFileSync(framePath(id),"utf8"),"frame");
+ assert.equal(counts().submissions,0);await studio.approvePartner(id,"runway");assert.equal(studio.list().batches[0].items[0].state,"approved");assert.equal(counts().submissions,0);
+});

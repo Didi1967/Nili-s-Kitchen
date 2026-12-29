@@ -3375,6 +3375,7 @@ const el=id=>document.getElementById(id);
 const root=el("productionBatches"),status=el("productionStatus");
 const base=API_BASE+"/admin/ai/production";
 let busy=false,photoUrls=[],latestData=null,progressBusy=false,recentOpen=false;
+const selectedProviders=new Map();
 const jobLabels={queued:"Sırada",submitting:"Gönderiliyor",submitted:"Kabul edildi, sıra bekliyor",running:"Üretiliyor",succeeded:"Video tamamlandı",failed:"Üretim başarısız",uncertain:"Gönderim belirsiz — yeniden deneme yapmayın",cancelled:"İptal edildi"};
 const activeJobs=new Set(["queued","submitting","submitted","running","uncertain"]);
 function progressText(x){if(x.provider==="gemini")return x.state==="gemini"?"Gemini Plus web üretimi bekleniyor":x.state==="review"?"Gemini MP4 hazır":"";if(!x.startedAt&&!x.jobState)return "";const end=activeJobs.has(x.jobState)||["approved","preparing","video"].includes(x.state)?Date.now():Date.parse(x.lastUpdateAt||x.startedAt);const sec=Math.max(0,Math.floor((end-Date.parse(x.startedAt))/1000));const elapsed=Number.isFinite(sec)?" · "+Math.floor(sec/60)+" dk "+sec%60+" sn":"";const last=x.lastUpdateAt?" · Son kontrol: "+new Date(x.lastUpdateAt).toLocaleTimeString("tr-TR"):"";return (x.provider?providerName(x.provider)+" · ":"")+(jobLabels[x.jobState]||stateLabel({state:x.state,videoProvider:x.provider}))+elapsed+last+(x.attempts?" · Deneme "+x.attempts:"");}
@@ -3385,6 +3386,7 @@ const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Video üretiliyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
 function partnerPromptText(item,kind,action){
  const omni=kind==="omni";
+ if(!omni)return "Animate the supplied chef opening frame; preserve her outfit and identity. 8s. 9:16 photorealistic "+item.dish+". Straight-on eye-level frontal camera, face and both hands visible; bright equipped modern kitchen. Female chef 35, uncovered head, tied-back long hair, natural makeup, short unpolished nails. Preserve white jacket, original left chest logo only, right chest name, right upper sleeve flag. Move from first frame. 0–7s: "+action.trim()+". Show each ingredient physically added; realistic heat, hands, gravity; no teleporting or extra branding. 7.0–8.0s exclusively stunning finished dish, static, no chef, kitchen, text or logo.";
  const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 8s. ")+
  "9:16 photorealistic "+item.dish+" ("+item.country+"). 35-year-old female chef, uncovered head, long tied-back hair, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, name right chest, flag right upper sleeve. No other branding or headwear. Bright modern light-toned equipped kitchen, shelves, appliances, daylight. Straight-on eye-level frontal camera, face and hands visible, no side/diagonal. Move from first frame. "+
  "Authentic preparation: "+action.trim()+". Show each ingredient physically added before appearing; no teleporting, vanishing or impossible changes. Real hands and heat. "+
@@ -3528,52 +3530,51 @@ async function load(){
    if(chooseVideo){
     const provider=node("select");provider.dataset.productionProvider="true";provider.setAttribute("aria-label","Video sağlayıcısı");
     const placeholder=node("option","Sağlayıcı seç");placeholder.value="";placeholder.disabled=true;provider.append(placeholder);
-    const seed=node("option","Seedance Mini — "+providerCosts.seedance);seed.value="seedance";provider.append(seed);
-    if(chat){for(const [value,label,configured] of [["omni","Gemini Omni 1.2 Flash — 720p / 8 sn — "+providerCosts.omni,data.omniConfigured],["runway","Runway Gen-4 Turbo — 720p / 8 sn — "+providerCosts.runway,data.runwayConfigured],["gemini","Gemini Plus (manuel) — "+providerCosts.gemini,true]]){const option=node("option",label+(configured?"":" (bağlantı bekleniyor)"));option.value=value;option.disabled=!configured;provider.append(option);}}
+    const seed=node("option","Seedance Mini");seed.value="seedance";provider.append(seed);
+    if(chat){for(const [value,label,configured] of [["omni","Gemini Omni 1.2 Flash — 720p / 8 sn",data.omniConfigured],["runway","Runway Gen-4 Turbo — 720p / 8 sn",data.runwayConfigured],["gemini","Gemini Plus (manuel)",true]]){const option=node("option",label+(configured?"":" (bağlantı bekleniyor)"));option.value=value;option.disabled=!configured;provider.append(option);}}
     const costNote=node("p","Tahmini USD: tek video, vergiler ve tekrarlar hariç. Sağlayıcı seçin.");costNote.style.cssText="font-size:0.9em;line-height:1.4";
-    const partnerFields=node("div");partnerFields.hidden=true;
-    const actionText=node("textarea");actionText.rows=4;actionText.style.width="100%";actionText.placeholder="Yemeğe özel İngilizce hazırlama ve pişirme hareketleri";
-    const actionLabel=node("p");const actionCount=node("p");actionCount.setAttribute("aria-live","polite");const frameFields=node("div");const frame=node("input");frame.type="file";frame.accept="image/jpeg,image/png,image/webp";
-    const frameStatus=node("p",i.runwayFrameReady?"Başlangıç görseli hazır.":"Dikey 9:16 şef başlangıç görseli gerekli; önceden doğru logo, isim ve bayrak görünmeli.");
-    frameFields.append(frameStatus,frame,button("Başlangıç görselini yükle",async()=>{if(!frame.files[0])throw Error("Başlangıç görseli seçin");const f=new FormData();f.append("photo",frame.files[0]);await req("/"+encodeURIComponent(i.id)+"/runway-frame",{method:"POST",body:f});await load()}));
-    partnerFields.append(actionLabel,actionText,actionCount,frameFields);
-
-    provider.value="";
+    const partnerFields=node("details");partnerFields.hidden=true;partnerFields.append(node("summary","Video teknik ayarları"));
+    const actionText=node("textarea");actionText.rows=4;actionText.style.width="100%";actionText.placeholder="Yemeğe özel İngilizce pişirme hareketleri";
+    const actionCount=node("p");const frameFields=node("div");const frame=node("input");frame.type="file";frame.accept="image/jpeg,image/png,image/webp";frame.hidden=true;
+    let frameReady=Boolean(i.runwayFrameReady);
+    const frameStatus=node("p",frameReady?"Başlangıç görseli hazır.":"Şef başlangıç görseli eksik.");
+    const uploadFrame=button(frameReady?"Başlangıç görselini değiştir":"Başlangıç görselini yükle",()=>{frame.click()});
+    frame.onchange=()=>run(async()=>{if(!frame.files[0])return;const f=new FormData();f.append("photo",frame.files[0]);await req("/"+encodeURIComponent(i.id)+"/runway-frame",{method:"POST",body:f});frameReady=true;frameStatus.textContent="Başlangıç görseli hazır.";uploadFrame.textContent="Başlangıç görselini değiştir";frame.value="";updateCount();});
+    frameFields.append(frameStatus,frame,uploadFrame);
+    partnerFields.append(actionText,actionCount,frameFields);secondary.append(partnerFields);
+    const missingFrame=button("Başlangıç görselini yükle",()=>{frame.click()});missingFrame.hidden=true;
+    const note=node("p");note.style.cssText="font-size:0.9em;color:#31554a";
+    const chosen=selectedProviders.get(i.id);provider.value=[...provider.options].some(o=>o.value===chosen&&!o.disabled)?chosen:"";
     const ready=Boolean(i.preview&&photoVisible&&(!chat||i.chatPackage));
     const start=button("Üretimi başlat",async()=>{
      if(provider.value==="gemini"){if(confirm("Gemini web üretimi hazırlansın mı? Ayrı API çağrısı yapılmaz."))await act(i.id,"approve-gemini");}
      else if(["omni","runway"].includes(provider.value)){
-      if(!actionText.value.trim())throw Error("Yemeğe özel hazırlama hareketlerini yazın.");
-      if(partnerPromptText(i,provider.value,actionText.value).length>partnerPromptLimits[provider.value])throw Error("Sağlayıcı prompt karakter sınırı aşıldı.");
-      if(provider.value==="runway"&&!i.runwayFrameReady)throw Error("Önce şef başlangıç görselini yükleyin.");
       const cost=providerCosts[provider.value];
-      if(confirm(providerName(provider.value)+" · "+cost+" · Ücretli üretim başlatılsın mı? Başarısız denemeler de ücretli olabilir. Yayın için ayrıca onay gerekir."))await act(i.id,"approve-"+provider.value,{action:actionText.value});
-     }
-     else if(provider.value==="seedance"&&confirm("Ücretli Seedance üretimi başlatılsın mı? "+providerCosts.seedance))await act(i.id,"approve-dish");
+      if(confirm(providerName(provider.value)+" · "+cost+" · Ücretli üretim başlatılsın mı? Başarısız denemeler de ücretli olabilir."))await act(i.id,"approve-"+provider.value,{action:actionText.value});
+     }else if(provider.value==="seedance"&&confirm("Ücretli Seedance üretimi başlatılsın mı? "+providerCosts.seedance))await act(i.id,"approve-dish");
     },true);
     const updateCount=()=>{
      const kind=provider.value,isPartner=Boolean(partnerPromptLimits[kind]);
      const count=isPartner?partnerPromptText(i,kind,actionText.value).length:0;
      actionCount.textContent=isPartner?"Toplam video promptu: "+count+" / "+partnerPromptLimits[kind]+" karakter":"";
-     const valid=!isPartner||(actionText.value.trim()&&count<=partnerPromptLimits[kind]&&(kind!=="runway"||i.runwayFrameReady));
-     start.disabled=!ready||!provider.value||!valid;
+     const validAction=!isPartner||(actionText.value.trim()&&count<=partnerPromptLimits[kind]);
+     missingFrame.hidden=kind!=="runway"||frameReady;
+     note.textContent=!provider.value?"":!ready?"Yemek fotoğrafı bekleniyor.":!validAction?"Kısa prompt eksik; Diğer işlemler bölümünden tamamlayın.":kind==="runway"&&!frameReady?"Bu eski paket için yalnızca şef başlangıç görseli eksik.":"";
+     start.disabled=!ready||!provider.value||!validAction||(kind==="runway"&&!frameReady);
      start.style.background=start.disabled?"#dedfd9":"#31554a";start.style.color=start.disabled?"#50554e":"white";
     };
     actionText.oninput=updateCount;
     provider.onchange=()=>{
-     const kind=provider.value,isPartner=Boolean(partnerPromptLimits[kind]);
-     costNote.textContent=(providerCosts[kind]||"")+" · Tahmini; vergiler ve tekrarlar hariç.";
+     const kind=provider.value,isPartner=Boolean(partnerPromptLimits[kind]);selectedProviders.set(i.id,kind);
+     costNote.textContent=kind?"Tahmini: "+(providerCosts[kind]||"")+" (vergiler ve tekrarlar hariç).":"Sağlayıcı seçin.";
      partnerFields.hidden=!isPartner;frameFields.hidden=kind!=="runway";
      if(isPartner){
-      const max=Math.max(0,partnerPromptLimits[kind]-partnerPromptText(i,kind,"").length);
-      actionLabel.textContent=(kind==="omni"?"Yemeğe özel İngilizce hazırlama ve pişirme. Logo ve yemek otomatik eklenir. ":"Kısa İngilizce hazırlama hareketi; şef başlangıç fotoğrafı gerekir. ")+"En fazla "+max+" karakter.";
-      actionText.maxLength=max;
-      // Do not carry an old timeline/final shot into a new provider prompt: let the editor supply real cooking actions.
-      actionText.value="";
-     }
+      actionText.maxLength=Math.max(0,partnerPromptLimits[kind]-partnerPromptText(i,kind,"").length);
+      actionText.value=i.providerActionDefaults?.[kind]||"";
+     }else actionText.value="";
      updateCount();
     };
-    main.append(provider,costNote,partnerFields,start);
+    main.append(provider,costNote,start,missingFrame,note);provider.onchange();
 
    }
    if(editable&&i.chatPackage){
@@ -3724,8 +3725,8 @@ function startChatRequest(meals){
  const append=Boolean(current?.items.length);
  const list=current?.items.map(i=>i.country+" — "+i.dish).join("; ");
  const mealText="Kesin yemek listesi (her satır için tam bir farklı yemek, ülke ve tür eşleşmesini değiştirme): "+meals.map((m,i)=>(i+1)+". "+countryNames.of(m.country)+" ("+m.country+") — "+m.type).join("; ");
- const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. V3 çekim standardı zorunlu: JSON köküne kitchenStandard:3 ekle (version:1 ve 43 sütun değişmeden). SETTING bölümüne şu İngilizce metni aynen ekle: A premium contemporary, fully equipped working kitchen with rich visual depth behind the chef: sleek cabinetry, illuminated open shelves with modern ceramic bowls and glasses, stainless-steel pans, neat utensils, unlabelled spice jars, modern cutting boards, integrated ovens, induction hob and stylish extractor hood. Visually abundant but organized, spotless, realistic and functional. Soft natural side light and subtle warm under-cabinet LEDs. Keep this modern kitchen clearly visible and unchanged from 0.0–7.0s. Bright, airy, light-toned modern cabinetry, counters and walls; soft even daylight illuminates the chef, worktop and equipment. No dark or dramatic background. FORMAT bölümüne şu İngilizce metni aynen ekle: Fixed straight-on frontal camera facing the chef at eye level, never side-on or diagonal. Show her face, both hands and worktop clearly throughout preparation. TIMELINE bölümüne şu İngilizce metni aynen ekle: 0.0–7.0s: Begin visible preparation motion in the very first frame; no idle opening. 7.0–8.0s: Only the finished dish, in flawless static photographic presentation, without chef, kitchen, logo or text. CONTINUITY bölümüne şu İngilizce metni aynen ekle: Every ingredient must be visibly introduced by a real physical action before it appears in the vessel. No ingredient may materialize, disappear, teleport, swap or transform without a shown culinary action. Use explicit dish-specific hand-to-vessel movements and consistent ingredient quantities. BRANDING bölümüne şu İngilizce metni aynen ekle: Use Image 1 only as the original logo reference. The Nili’s Kitchen logo appears exactly once in the entire scene, stitched only on the chef's white jacket on the left chest. Chef's name on right chest and country flag on right upper sleeve only. When the chef is out of frame, the logo is absent. No logo in the final dish-only 7.0–8.0s shot. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No bare painted wall, empty minimalist backdrop, blank studio, rustic farmhouse, vintage or traditional kitchen decor, antique copper displays, missing appliances, changing background, readable labels or excess people. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No logo on walls, cabinets, countertops, utensils, appliances, plates, food, apron, background, captions, overlays, watermarks or closing frame. No second logo or extra branding. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No side view, diagonal camera, idle opening, dark kitchen, dramatic shadows, teleporting ingredients, sudden appearance of meat in sauce, unshown ingredient additions or impossible transformations. Yemeğe özel hazırlama ve pişirmeyi 0–7 saniyeye dağıt; ilk karede hareket başlasın. Son 1 saniye sadece bitmiş yemek; çelişen zaman veya kamera talimatı yazma. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı fotoğraf dosyasını ver. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
- const task=bridge?.enabled?baseTask+" Hazırladığın gerçek yemeklerin adlarını ve görsellerini göster; her yemeğin yanında varsayılan olarak boş, birbirinden bağımsız seçim kutusu ve altta seçilen sayısını gösteren ‘Seçilen yemekleri GitHub’a aktar’ tuşu sun. Hiç seçim yoksa tuş devre dışı olsun. Bu tuş, seçili yemeklerin tam adlarını ve paket tarihini içeren yeni açık aktarım onayı mesajı göndermeli; arayüz mümkün değilse sadece seçili yemeklerin numaralarıyla yazılı onay iste. Ben açıkça onay vermeden hiçbir aktarım yapma. Onay sonrası yalnız seçtiğim yemekleri özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki eşleşen fotoğrafları aktar; seçilmeyen yemekler ve fotoğraflar aktarılmayacak. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü, appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. Başarılı commit ve fotoğraf sayılarını doğrulayıp haber ver; Seedance veya yayın başlatma.":baseTask;
+ const baseTask="Nili’s Kitchen için yarı otomatik üretim paketi hazırla. Güncel Excel/katalogda mükerrer olmayan "+count+" yemek ("+mealText+"), fotoğraf, tam tarif, 43 sütunlu şemaya uygun JSON, İngilizce sosyal medya metni ve 5 hashtag, Seedance ve Gemini için 4500–4999 karakter Nili Master Video Promptu (ai/video-master-prompt.mjs). Image 1 orijinal logo, Image 2 bitmiş yemek fotoğrafı; 8 saniye 9:16; 30–35 yaş, doğal makyajlı veya makyajsız kadın şef, kısa ojesiz tırnaklar, baş açık ve uzun saç arkada toplu. Bölümler: CHEF — MANDATORY, FORMAT, SETTING, INGREDIENTS, TIMELINE, CONTINUITY, PHYSICAL REALISM, AUTHENTICITY, BRANDING, NEGATIVE PROMPT, AUDIO, FINAL FRAME. Her başlığın sonuna iki nokta koy. V3 çekim standardı zorunlu: JSON köküne kitchenStandard:3 ekle (version:1 ve 43 sütun değişmeden). SETTING bölümüne şu İngilizce metni aynen ekle: A premium contemporary, fully equipped working kitchen with rich visual depth behind the chef: sleek cabinetry, illuminated open shelves with modern ceramic bowls and glasses, stainless-steel pans, neat utensils, unlabelled spice jars, modern cutting boards, integrated ovens, induction hob and stylish extractor hood. Visually abundant but organized, spotless, realistic and functional. Soft natural side light and subtle warm under-cabinet LEDs. Keep this modern kitchen clearly visible and unchanged from 0.0–7.0s. Bright, airy, light-toned modern cabinetry, counters and walls; soft even daylight illuminates the chef, worktop and equipment. No dark or dramatic background. FORMAT bölümüne şu İngilizce metni aynen ekle: Fixed straight-on frontal camera facing the chef at eye level, never side-on or diagonal. Show her face, both hands and worktop clearly throughout preparation. TIMELINE bölümüne şu İngilizce metni aynen ekle: 0.0–7.0s: Begin visible preparation motion in the very first frame; no idle opening. 7.0–8.0s: Only the finished dish, in flawless static photographic presentation, without chef, kitchen, logo or text. CONTINUITY bölümüne şu İngilizce metni aynen ekle: Every ingredient must be visibly introduced by a real physical action before it appears in the vessel. No ingredient may materialize, disappear, teleport, swap or transform without a shown culinary action. Use explicit dish-specific hand-to-vessel movements and consistent ingredient quantities. BRANDING bölümüne şu İngilizce metni aynen ekle: Use Image 1 only as the original logo reference. The Nili’s Kitchen logo appears exactly once in the entire scene, stitched only on the chef's white jacket on the left chest. Chef's name on right chest and country flag on right upper sleeve only. When the chef is out of frame, the logo is absent. No logo in the final dish-only 7.0–8.0s shot. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No bare painted wall, empty minimalist backdrop, blank studio, rustic farmhouse, vintage or traditional kitchen decor, antique copper displays, missing appliances, changing background, readable labels or excess people. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No logo on walls, cabinets, countertops, utensils, appliances, plates, food, apron, background, captions, overlays, watermarks or closing frame. No second logo or extra branding. NEGATIVE PROMPT bölümüne şu İngilizce metni aynen ekle: No side view, diagonal camera, idle opening, dark kitchen, dramatic shadows, teleporting ingredients, sudden appearance of meat in sauce, unshown ingredient additions or impossible transformations. Yemeğe özel hazırlama ve pişirmeyi 0–7 saniyeye dağıt; ilk karede hareket başlasın. Son 1 saniye sadece bitmiş yemek; çelişen zaman veya kamera talimatı yazma. GitHub ai/production-chat-package.mjs şemasına uy. Fotoğrafları bu sohbetten üret, sunucu OpenAI API kullanma. JSON ve "+count+" ayrı bitmiş yemek fotoğrafı dosyasını ver. Ayrıca her yemek için Runway Gen-4 Turbo başlangıç görselini sohbetten üret: şef, orijinal logo, isim ve ülke bayrağı doğru, 9:16, aydınlık modern mutfak, ilk hazırlama hareketinin hemen öncesi; dosya adını item.runwayFrameFile olarak belirt ve photos/ altına ekle. item.providerActions alanında runway için kısa İngilizce yemek hareketleri (tam prompt 1000 karakteri aşmayacak; ai/runway-client.mjs partnerActionLimit işlevini kullan), omni için İngilizce hazırlama ve pişirme hareketleri (tam prompt 4000 karakteri aşmayacak) hazırla. Bitmiş yemek fotoğrafı ile başlangıç görseli ayrı olmalı. 43 sütun ve version:1 değişmesin. "+(list?"Bugünkü mevcut yemekleri ASLA tekrarlama: "+list:"");
+ const task=bridge?.enabled?baseTask+" Hazırladığın gerçek yemeklerin adlarını ve görsellerini göster; her yemeğin yanında varsayılan olarak boş, birbirinden bağımsız seçim kutusu ve altta seçilen sayısını gösteren ‘Seçilen yemekleri GitHub’a aktar’ tuşu sun. Hiç seçim yoksa tuş devre dışı olsun. Bu tuş, seçili yemeklerin tam adlarını ve paket tarihini içeren yeni açık aktarım onayı mesajı göndermeli; arayüz mümkün değilse sadece seçili yemeklerin numaralarıyla yazılı onay iste. Ben açıkça onay vermeden hiçbir aktarım yapma. Onay sonrası yalnız seçtiğim yemekleri özel GitHub aktarım deposu "+bridge.repo+" ana dalına tek atomik commit ile nili-package.json ve photos/ altındaki eşleşen yemek fotoğrafları ile runwayFrameFile başlangıç görsellerini aktar; seçilmeyen yemekler ve fotoğraflar aktarılmayacak. GitHub ai/production-chat-package.mjs şemasını ve scripts/CHAT-BRIDGE.md protokolünü kullan; manifest approval=chat-approved, date Almatı bugünü, appendToDay=true, replaceUnapproved=false; önceki yemekleri değiştirmeden yalnızca yeni yemekleri ekle. Başarılı commit ve fotoğraf sayılarını doğrulayıp haber ver; Seedance veya yayın başlatma.":baseTask;
  showRequest(task,bridge?.enabled?bridge.conversationUrl:"https://chatgpt.com/");
 };
 async function copyTextFromField(field){
@@ -3781,10 +3782,11 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
  const input=el("productionPackageFiles"),files=[...input.files];input.value="";
  if(!files.length)return;
  const json=files.filter(f=>/\.json$/i.test(f.name)),photos=files.filter(f=>/\.(jpg|jpeg|png|webp)$/i.test(f.name));
- if(json.length!==1||photos.length<1||photos.length>30||files.length!==photos.length+1)throw Error("Bir JSON ve 1–30 eşleşen fotoğrafı birlikte seçin.");
+ if(json.length!==1||photos.length<1||photos.length>60||files.length!==photos.length+1)throw Error("Bir JSON ve eşleşen yemek/başlangıç görsellerini birlikte seçin.");
  if(json[0].size>950000||photos.some(f=>f.size>20*1024*1024))throw Error("Paket veya fotoğraf dosyası çok büyük.");
  const payload=JSON.parse(await json[0].text()),byName=new Map(photos.map(f=>[f.name,f]));
- if(payload.version!==1||!Array.isArray(payload.items)||payload.items.length!==photos.length||byName.size!==photos.length||new Set(payload.items.map(i=>i.photoFile)).size!==photos.length||!payload.items.every(i=>byName.has(i.photoFile)))throw Error("JSON ile fotoğraf dosya adları eşleşmiyor.");
+ const expected=Array.isArray(payload.items)?payload.items.flatMap(i=>[i.photoFile,...(i.runwayFrameFile?[i.runwayFrameFile]:[])]):[];
+ if(payload.version!==1||expected.length!==photos.length||byName.size!==photos.length||new Set(expected).size!==photos.length||!expected.every(name=>byName.has(name)))throw Error("JSON ile fotoğraf dosya adları eşleşmiyor.");
  const date=almatyDate();
  const existing=latestData?.batches.find(b=>b.date===date);
  if(existing){
@@ -3800,6 +3802,7 @@ el("productionPackageFiles").onchange=()=>run(async()=>{
    try{await req("/"+encodeURIComponent(i.id)+"/photo",{method:"POST",body:form});}
    catch(e){throw Error("Fotoğraf "+(count+1)+"/"+result.items.length+" yüklenemedi. Aynı paketi tekrar seçin. "+e.message);}
   }
+  if(i.runwayFrameFile&&!i.runwayFrameReady){const form=new FormData();form.append("photo",byName.get(i.runwayFrameFile));await req("/"+encodeURIComponent(i.id)+"/runway-frame",{method:"POST",body:form});}
   status.textContent="Fotoğraf "+(++count)+"/"+result.items.length+" hazır";
  }
  await load();status.textContent=result.items.length+" yemek ve fotoğraf hazır. Onayınızı bekliyor.";

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {createRunway,partnerPrompt,partnerPromptText,partnerActionLimit} from "./runway-client.mjs";
+import {createRunway,partnerPrompt,partnerPromptText,automaticPartnerAction,partnerActionLimit} from "./runway-client.mjs";
 import {createVideoQueue} from "./video-queue.mjs";
 import {approvedRunwayUrl} from "./public-recipe-video.mjs";
 
@@ -77,3 +77,5 @@ test("exact full provider prompt boundaries and matching Admin template",()=>{
   assert.throws(()=>partnerPrompt(sample,kind,action+"a"),/too long/);
  }
 });
+
+test("prepared actions and legacy timeline are selected without API generation",()=>{const sample={dish:"Chislic",country:"US",videoPrompt:"TIMELINE:\n0.0–1.0s: Pour oil.\n1.0–4.0s: Fry lamb cubes; season with garlic salt.\n4.0–7.0s: Plate with crackers.\nCONTINUITY:"};for(const kind of ["runway","omni"]){const action=automaticPartnerAction(sample,kind);assert.match(action,/Fry lamb/);assert.match(action,/crackers/);assert(partnerPrompt(sample,kind,action).length<=(kind==="runway"?1000:4000));}assert.equal(automaticPartnerAction({...sample,providerActions:{runway:"Fry and plate lamb"}},"runway"),"Fry and plate lamb");});
