@@ -91,7 +91,7 @@ export const STANDARD_CARD_CSS=`
 .nk-std-card h1,.nk-std-card h2{font-family:Manrope,Arial,sans-serif!important;font-weight:600;line-height:1.12;color:var(--nk-green);margin:0;overflow-wrap:anywhere}
 .nk-std-card p,.nk-std-card li,.nk-std-card span,.nk-std-card strong,.nk-std-card small{font-family:Manrope,Arial,sans-serif!important}
 .nk-std-fixed{flex:0 0 auto;background:var(--nk-bg);padding:clamp(10px,2cqw,28px) clamp(12px,3.9cqw,42px) 0}
-.nk-std-heading{display:grid;grid-template-columns:minmax(0,1fr) clamp(52px,10cqw,104px);gap:12px;align-items:start;margin-bottom:clamp(10px,1.9cqw,20px)}
+.nk-std-heading{display:grid;grid-template-columns:minmax(0,1fr) clamp(52px,10cqw,104px);gap:12px;align-items:center;margin-bottom:clamp(10px,1.9cqw,20px)}
 .nk-std-country{display:flex;align-items:center;gap:10px;color:var(--nk-green);font-size:clamp(11px,1.85cqw,16px);font-weight:700;margin-bottom:clamp(6px,1cqw,12px);line-height:1.25}
 .nk-std-country img{width:clamp(26px,4cqw,40px);height:auto;object-fit:contain;flex:none}
 .nk-std-card h1{font-size:clamp(22px,4.3cqw,36px);text-align:start}
