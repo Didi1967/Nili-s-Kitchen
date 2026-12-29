@@ -3383,7 +3383,7 @@ async function refreshProgress(){if(progressBusy||busy||!latestData)return;progr
 
 const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Video üretiliyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
-const providerCosts={seedance:"≈ $0,076/sn · $0,61 / 8 sn (gözlenen)",omni:"$0,07/sn · ≈ $0,58 / 8 sn (2 görsel dahil)",runway:"$0,05/sn · $0,40 / 8 sn",gemini:"Ek API ücreti yok (abonelik/kota)"};
+const providerCosts={seedance:"≈ $0,076/sn · $0,60–0,61 / 8 sn",omni:"$0,07/sn · ≈ $0,58 / 8 sn (2 görsel dahil)",runway:"$0,05/sn · $0,40 / 8 sn",gemini:"Ek API ücreti yok (abonelik/kota)"};
 const providerName=p=>({"veo-fast":"Veo 3.1 Fast",veo:"Veo 3.1",seedance:"Seedance Mini",gemini:"Gemini Plus",omni:"Gemini Omni 1.2 Flash",runway:"Runway Gen-4 Turbo"})[p]||"Video";
 const stateLabel=i=>i.state==="video"?providerName(i.videoProvider)+" üretiyor":labels[i.state]||i.state;
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
