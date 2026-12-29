@@ -1,3 +1,4 @@
+import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
 import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
 // NK_CARD_TRANSLATION_FIX_1
@@ -368,7 +369,7 @@ app.use("/creator-auth", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 20
 app.use(["/contact-message", "/send-error-alert"], createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 8, message: "Too many messages" }));
 app.use(["/analyze", "/creator/parse-recipe"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 30, message: "Too many image analysis requests" }));
 app.use("/upload-creator-media-chunk", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 150, message: "Too many upload requests" }));
-app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/discover-recipes", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
+app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/public-standard-card", "/discover-recipes", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
 
  
 
@@ -5893,6 +5894,65 @@ app.post("/contact-message", async (req, res) => {
 
 // Every route registered below this point under /admin requires authentication.
 app.use("/admin", requireAdmin);
+
+// Dynamic standard card: explicit per-language Admin preview and activation.
+// The legacy card engine, its routes, files and approval statuses remain untouched.
+const standardFlagRules = [
+  ["tr",/turkiye|turkey|turk mutfagi|osmanli|anadolu|gaziantep|hatay/],["us",/\babd\b|united states|amerika|louisiana|new england|florida/],
+  ["de",/almanya|alman mutfagi|germany|bavyera|berlin/],["ar",/arjantin|argentina/],["al",/arnavut|albania/],
+  ["au",/avustralya|australia/],["at",/avusturya|austria/],["az",/azerbaycan|azerbaijan/],["bb",/barbados/],["by",/belarus/],["be",/belcika|belgium/],
+  ["gb-wls",/galler|wales/],["gb",/birlesik krallik|ingiltere|ingiliz|britanya|united kingdom|england|cornwall/],
+  ["bo",/bolivya|bolivia/],["ba",/bosna|bosnia/],["br",/brezilya|brazil/],["dz",/cezayir|algeria/],
+  ["cz",/cek mutfagi|czech/],["cn",/cin|china|chinese|kanton|pekin|sichuan|sanghay|shanghai|shaanxi|jiangsu/],
+  ["dk",/danimarka|denmark/],["do",/dominik|dominican/],["ec",/ekvador|ecuador/],["sv",/el salvador/],
+  ["id",/endonezya|indonesia/],["ee",/estonya|estonia/],["et",/etiyopya|ethiopia/],["ma",/fas|morocco|marakes|magrip/],
+  ["ph",/filipin|philippin/],["ps",/filistin|palestin/],["fi",/finlandiya|finland|karelya/],["fr",/fransa|fransiz|france|french|provence|burgonya|lorraine|normandiya|bretonya|bretanya|alsace|lyon|nice|savoie|auvergne/],
+  ["gh",/gana|ghana/],["gy",/guyana/],["za",/guney afrika|south africa/],["ge",/gurcistan|georgia|kafkasya/],
+  ["ht",/haiti/],["hr",/hirvat|croatia/],["in",/hindistan|hint mutfagi|india|pencap|punjab|kesmir|kashmir|mumbai/],
+  ["nl",/hollanda|netherlands/],["hn",/honduras/],["hk",/hong kong/],["iq",/irak|iraq/],["ir",/iran/],
+  ["ie",/irlanda|ireland/],["il",/israil|israel/],["se",/isvec|sweden/],["ch",/isvicre|switzerland/],
+  ["it",/italya|italyan|italy|sicilya|sicily|toscana|roma|napoli|floransa|ligurya|lombardiya|piyemonte|milano/],
+  ["es",/ispanya|ispanyol|spain|spanish|bask/],["is",/izlanda|iceland/],["jm",/jamaika|jamaica/],["jp",/japon|japan|osaka/],["ca",/kanada|canada|quebec/],
+  ["co",/kolombiya|colombia/],["kr",/kore|korea/],["cr",/kosta rika|costa rica/],["cu",/kuba|cuba/],
+  ["la",/laos/],["lv",/letonya|latvia/],["lt",/litvanya|lithuania/],["hu",/macar|hungary/],["my",/malezya|malaysia/],
+  ["mx",/meksika|mexico/],["eg",/misir|egypt/],["mg",/madagaskar|madagascar/],["mm",/myanmar/],["np",/nepal/],["ng",/nijerya|nigeria/],
+  ["ni",/nikaragua|nicaragua/],["no",/norvec|norway/],["pa",/panama/],["py",/paraguay/],["pe",/peru/],
+  ["pl",/polonya|poland/],["pt",/portekiz|portugal|porto/],["pr",/porto riko|puerto rico/],["ro",/romanya|romania/],
+  ["ru",/rusya|russia|sibirya/],["sn",/senegal/],["rs",/sirp|serbia/],["sg",/singapur|singapore/],
+  ["sk",/slovak/],["lk",/sri lanka/],["sr",/surinam/],["sy",/suriye|syria|halep/],["cl",/sili|chile/],
+  ["th",/tayland|tay mutfagi|thailand|thai/],["tw",/tayvan|taiwan/],["tt",/trinidad/],["tn",/tunus|tunisia/],
+  ["ua",/ukrayna|ukraine/],["uy",/uruguay/],["jo",/urdun|jordan/],["ve",/venezuela/],["vn",/vietnam/],
+  ["ye",/yemen/],["nz",/yeni zelanda|new zealand|maori/],["gr",/yunan|greece|greek|girit|santorini/],
+  ["arab",/levant|orta dogu|middle east|korfez|arab/],["eu",/balkan|avrupa|europe|iskandinav/],
+  ["un",/bati afrika|guney asya|guneydogu asya|orta asya|dogu ve guneydogu asya|and bolgesi/]
+];
+function standardCardOrigin(raw,localized,lang) {
+  const identity=String(raw.country||raw.cuisine||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("tr-TR").replace(/ı/g,"i");
+  const explicit=String(raw.countryCode||raw.countryIso2||"").toLowerCase();
+  const matches=[...new Set(standardFlagRules.filter(([,rx])=>rx.test(identity)).map(([code])=>code).filter(code=>/^[a-z]{2}$/.test(code)&&!["eu","un"].includes(code)))];
+  const code=/^[a-z]{2}$/.test(explicit)?explicit:matches.length===1?matches[0]:"";
+  let label=String(localized.country||localized.cuisine||raw.country||raw.cuisine||"");
+  if(code){try{label=new Intl.DisplayNames([lang],{type:"region"}).of(code.toUpperCase())||label}catch{}}
+  const flag=code&&fs.existsSync(path.join(__dirname,"flags","countries",code+".svg"))?"/flags/countries/"+code+".svg":"";
+  return {label,flag};
+}
+function standardCardPhoto(raw,mapped) {
+  const photo=discoveryMediaUrls(raw)[0]||mapped.mediaUrl||"";
+  if(!photo)return "";
+  const local=localDiscoveryMediaPath(photo);
+  let stamp=String(raw.updatedAt||"");
+  try{if(local&&fs.existsSync(local))stamp=String(fs.statSync(local).mtimeMs)}catch{}
+  return stamp?photo+(photo.includes("?")?"&":"?")+"nkrev="+encodeURIComponent(stamp):photo;
+}
+mountStandardCardRoutes(app,{
+  readRecipes:readApprovedRecipes,writeRecipes:writeApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,
+  localize:localizeRecipeDetailAtomic,recipeSteps:recipeInstructionStepTexts,validate:nkTranslationIssues,
+  resolvePhoto:standardCardPhoto,resolveFlag:standardCardOrigin,
+  assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com",
+  provider:()=>String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase(),
+  enabled:()=>process.env.NILI_STANDARD_CARDS_DISABLED!=="1"
+});
+
 if (process.env.NILI_AI_ENABLED === "true") {
   const videoProvider = createModelArk({apiKey:process.env.MODELARK_API_KEY,model:process.env.MODELARK_VIDEO_MODEL});
   const recipeClient = createRecipeDraftClient({client:openai,model:process.env.NILI_AI_RECIPE_MODEL});
@@ -6332,7 +6392,8 @@ app.get("/admin/recipe-card/:id/languages", (req, res) => {
       lang,
       status:approvedUrl ? "approved" : String(item?.status || statuses[lang] || "missing"),
       url:approvedUrl || item?.url || "",
-      generatedAt:item?.generatedAt || ""
+      generatedAt:item?.generatedAt || "",
+      standardActive:standardActive(recipe,lang)
     };
   });
   return res.json({ success:true, recipeId:id, title:recipe.adminTitleTr || recipe.title || "", cards });
