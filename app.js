@@ -79,10 +79,9 @@ function getRecipeCardImageCandidates(recipe) {
     : {};
   const language = String(currentLang || "en").toLowerCase();
   const englishCard = resolveRecipeImageUrl(cardUrls.en);
-  if (cardStatuses.en !== "approved" || !englishCard) return [];
   const values = [
     cardStatuses[language] === "approved" ? cardUrls[language] : "",
-    englishCard
+    cardStatuses.en === "approved" ? englishCard : ""
   ];
   return [...new Set(values.map(resolveRecipeImageUrl).filter(Boolean))];
 }
@@ -3817,6 +3816,29 @@ async function openRecipe(id){
 
   }
 
+  // Dynamic card uses the current server record, not the cached search-result photo.
+  if(recipe.source==="nili_creator"){
+    const requestedLang=String(currentLang||"en").toLowerCase();
+    try{
+      const response=await fetch(`${window.API_BASE}/public-standard-card/${encodeURIComponent(recipe.sourceId||recipe.id)}?lang=${encodeURIComponent(requestedLang)}`,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+      if(response.ok){
+        const payload=await response.json();
+        if(payload.success&&payload.version==="standard-dynamic-v1"&&typeof payload.html==="string"){
+          if(String(activeRecipeId)!==String(id)||String(currentLang||"en").toLowerCase()!==requestedLang)return;
+          const navText={tr:["Geri","Ana sayfa"],en:["Back","Home"],de:["Zurück","Startseite"],fr:["Retour","Accueil"],es:["Atrás","Inicio"],pt:["Voltar","Início"],ru:["Назад","Главная"],ar:["رجوع","الرئيسية"],ja:["戻る","ホーム"],zh:["返回","首页"]}[requestedLang]||["Back","Home"];
+          recipeFullPageBody.innerHTML='<nav class="recipe-card-viewer-nav" aria-label="Recipe navigation"><button type="button" onclick="closeModal()">← '+escapeHtml(navText[0])+'</button><button type="button" onclick="closeRecipeToHome()">'+escapeHtml(navText[1])+' ⌂</button></nav>'+payload.html;
+          recipeFullPage?.classList.remove("recipe-detail-mode");
+          recipeFullPage?.setAttribute("aria-hidden","false");
+          document.body.classList.add("recipe-full-page-open");
+          history.replaceState(null,"",`#recipe-${encodeURIComponent(id)}`);
+          trackCreatorRecipeOpen(recipe);
+          window.attachPublishedProductionVideo?.(recipeFullPageBody,recipe,window.API_BASE,currentLang);
+          window.scrollTo({top:0,behavior:"instant"});return;
+        }
+      }
+    }catch(error){console.warn("STANDARD CARD FALLBACK",error);}
+    if(String(activeRecipeId)!==String(id)||String(currentLang||"en").toLowerCase()!==requestedLang)return;
+  }
   try{
     if(
       recipe?._localizedLang!==String(currentLang || "en").toLowerCase() ||
