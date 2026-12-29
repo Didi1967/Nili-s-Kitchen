@@ -432,3 +432,53 @@ test("Omni and Runway require separate approval, correct reference, no publish b
  assert.equal(studio.videoArchive({provider:"omni"}).total,1);
  await studio.approveVideo(a.id);assert.equal(counts().published,1);
 });
+
+test("cancelled video restores choice without charging; switching from archived Gemini to Seedance retires old media",async t=>{
+ let retired=0;
+ const {studio,counts}=fixture(t,{chatMode:true,savePhoto:async()=>true,videoMedia:{store:async()=>{},retire:()=>({id:"retired-"+(++retired),rollback(){retired--;}})}});
+ const p=chatPackage();p.items[0].videoPrompt=validMaster();
+ const b=await studio.importChatPackage(p),id=b.items[0].id;
+ await studio.attachPhoto(id,Buffer.from("photo"));await studio.approveGemini(id);await studio.attachVideo(id,Buffer.from("old"));
+ await studio.cancelPart(id,"video");await studio.tick();
+ assert.equal(counts().submissions,0);assert.equal(retired,0);
+ const cancelled=studio.list().batches[0].items[0];assert.equal(cancelled.state,"recipe_review");assert.equal(cancelled.videoCancelled,true);
+ await studio.approveDish(id);const next=studio.list().batches[0].items[0];
+ assert.equal(next.state,"approved");assert.equal(next.videoCancelled,undefined);assert.equal(next.localVideo,undefined);assert.equal(next.previousAttempts[0].archive,"retired-1");
+ assert.equal(counts().submissions,0);await assert.rejects(studio.approveDish(id),/Not proposed/);
+ await studio.tick();assert.equal(counts().submissions,1);
+});
+test("cancelled photo reopens upload, preserves previous video, and restores previous bytes on failed replacement",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-photo-recovery-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const photoPath=id=>path.join(dir,id+".jpg");const {studio,counts}=fixture(t,{chatMode:true,photoPath,savePhoto:async(id,bytes)=>{if(bytes.toString()==="bad")throw Error("Invalid photo");fs.writeFileSync(photoPath(id),bytes,{flag:"wx"});}});
+ const p=chatPackage();p.items[0].videoPrompt=validMaster();const b=await studio.importChatPackage(p),id=b.items[0].id;
+ await studio.attachPhoto(id,Buffer.from("before"));await studio.approveDish(id);await studio.tick();
+ await assert.rejects(studio.cancelPart(id,"photo"),/Cannot cancel/);await studio.tick();await studio.cancelPart(id,"photo");
+ assert.throws(()=>studio.photoFile(id),/Photo unavailable/);await assert.rejects(studio.approveVideo(id),/photo required/);
+ await assert.rejects(studio.attachPhoto(id,Buffer.from("bad")),/Invalid photo/);assert.equal(fs.readFileSync(photoPath(id),"utf8"),"before");
+ await studio.attachPhoto(id,Buffer.from("after"));assert.equal(fs.readFileSync(studio.photoFile(id),"utf8"),"after");
+ assert.equal(fs.readdirSync(dir).filter(x=>x.includes(".previous-")).length,1);assert.equal(counts().submissions,1);
+ await studio.approveVideo(id);await assert.rejects(studio.cancelPart(id,"photo"),/Cannot cancel/);
+});
+test("recipe cancellation opens a validated independent edit, including when video also cancelled",async t=>{
+ const {studio,counts}=fixture(t,{chatMode:true,savePhoto:async()=>true});
+ const p=chatPackage();p.items[0].videoPrompt=validMaster();const b=await studio.importChatPackage(p),id=b.items[0].id;
+ await studio.attachPhoto(id,Buffer.from("photo"));await studio.approveGemini(id);
+ await studio.cancelPart(id,"recipe");await studio.cancelPart(id,"video");assert.equal(studio.list().batches[0].items[0].state,"recipe_review");
+ await assert.rejects(studio.approveVideo(id),/Video not ready/);
+ const draft=studio.list().batches[0].items[0].draft;
+ await assert.rejects(studio.restoreRecipe(id,{...draft,hashtags:["#wrong"]}),/Invalid ChatGPT package social copy/);
+ await assert.rejects(studio.restoreRecipe(id,{...draft,"Tür":"changed"}),/Invalid ChatGPT package recipe/);
+ await studio.restoreRecipe(id,{...draft,"Tarif Adımları":"Corrected method"});
+ const current=studio.list().batches[0].items[0];assert.equal(current.recipeCancelled,false);assert.equal(current.videoCancelled,true);assert.equal(current.draft["Tarif Adımları"],"Corrected method");assert.equal(current.previousDraft["Tarif Adımları"],draft["Tarif Adımları"]);
+ assert.equal(studio.adminList().batches[0].items[0].previousDraft,undefined);assert.equal(counts().submissions,0);
+ await studio.approveVideo(id);assert.equal(counts().published,1);
+ await assert.rejects(studio.restoreRecipe(id,draft),/Recipe editing unavailable/);
+});
+test("Admin recovery controls and collapsed recent history match backend routes",()=>{
+ const html=fs.readFileSync(new URL("../admin.html",import.meta.url),"utf8");
+ assert.match(html,/const chooseVideo=i\.state==="proposed"\|\|\(i\.state==="recipe_review"&&i\.videoCancelled\)/);
+ assert.match(html,/act\(i\.id,"cancel-part",\{part:"photo"\}\)/);
+ assert.match(html,/act\(i\.id,"recipe-draft",\{draft\}\)/);
+ assert.match(html,/const recent=node\("details"\);recent\.dataset\.recentCompleted/);
+ assert.match(html,/recentOpen=false/);assert.match(html,/Son 24 saat yemekler/);
+});
