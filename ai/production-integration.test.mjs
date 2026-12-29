@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {createProductionIntegration} from "./production-integration.mjs";
 import {HEADERS} from "./professional-recipe.mjs";
-import {KITCHEN_SETTING,KITCHEN_NEGATIVE,LOGO_BRANDING,LOGO_NEGATIVE} from "./video-master-prompt.mjs";
+import {KITCHEN_SETTING_V3,KITCHEN_NEGATIVE,LOGO_BRANDING_V3,LOGO_NEGATIVE,CAMERA_V3,TIMELINE_V3,CONTINUITY_V3,NEGATIVE_V3} from "./video-master-prompt.mjs";
 test("production integration completes two approvals, photo, workbook and protected publish",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-integration-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
  const mediaDir=path.join(dir,"media");fs.mkdirSync(mediaDir);const live=path.join(dir,"approved.json");fs.writeFileSync(live,"[]");
@@ -16,7 +16,7 @@ test("production integration completes two approvals, photo, workbook and protec
  const candidates=codes.map((countryCode,i)=>({dish:"Unique dish "+i,country:"Country "+i,countryCode}));
  const client={chat:{completions:{create:async req=>{
   const system=req.messages[0].content;
-  const result=system.startsWith("Select")?{items:candidates}:system.startsWith("Generate")?{fields,socialTitle:"Dish",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]}:{prompt:("SETTING:\\n"+KITCHEN_SETTING+"\\nNEGATIVE PROMPT:\\n"+KITCHEN_NEGATIVE+" "+LOGO_NEGATIVE+"\\nBRANDING:\\n"+LOGO_BRANDING+" ").replaceAll("\\n","\n").padEnd(4600,"x")};
+  const result=system.startsWith("Select")?{items:candidates}:system.startsWith("Generate")?{fields,socialTitle:"Dish",socialDescription:"Description",hashtags:["#a","#b","#c","#d","#e"]}:{prompt:("CHEF — MANDATORY:\n30–35 female chef, Image 1 logo left chest, name right chest, right upper sleeve, head completely uncovered, hair tied back, short unpolished nails, natural makeup, no headscarf.\nFORMAT:\n8-second 9:16 "+CAMERA_V3+"\nSETTING:\n"+KITCHEN_SETTING_V3+"\nINGREDIENTS:\nFood.\nTIMELINE:\n"+TIMELINE_V3+"\nCONTINUITY:\n"+CONTINUITY_V3+"\nPHYSICAL REALISM:\nRealistic.\nAUTHENTICITY:\nRegional.\nBRANDING:\n"+LOGO_BRANDING_V3+"\nNEGATIVE PROMPT:\n"+KITCHEN_NEGATIVE+" "+LOGO_NEGATIVE+" "+NEGATIVE_V3+"\nAUDIO:\nNatural.\nFINAL FRAME:\nImage 2 finished dish. ").padEnd(4600,"x")};
   return {choices:[{message:{content:JSON.stringify(result)}}]};
  }}},images:{generate:async()=>({data:[{b64_json:Buffer.from("photo").toString("base64")}]})}};
  const sharp=()=>({rotate(){return this},resize(){return this},jpeg(){return this},async toBuffer(){return Buffer.from("jpeg")}});
