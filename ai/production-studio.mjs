@@ -276,7 +276,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   return {date:payload.date,items:prepared.map(i=>({id:i.id,photoReady:true}))};
  }),
  queuePreviews:date=>locked(async()=>{if(chatMode)throw Error("ChatGPT package required");const batch=data.batches.find(b=>b.date===date);if(!batch)throw Error("Batch not found");if(typeof generatePhoto!=="function"||typeof describeDishes!=="function")throw Error("Preview unavailable");queuePreviews(batch,true);return structuredClone(batch);}),
- approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true});await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
+ approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
  setVideoPrompts:payload=>locked(async()=>{
   if(payload?.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date)||!Array.isArray(payload.items)||payload.items.length!==9)throw Error("Invalid prompt correction package");
   const batch=data.batches.find(b=>b.date===payload.date);
@@ -285,7 +285,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   for(const correction of payload.items){
    const i=batch.items.find(x=>x.dish===correction.dish&&x.countryCode===correction.countryCode);
    if(!i||used.has(i.id)||!i.chatPackage)throw Error("Invalid prompt correction identity");
-   used.add(i.id);validateMasterPrompt(correction.videoPrompt,{photoRequired:true});
+   used.add(i.id);validateMasterPrompt(correction.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
    if(["proposed","review","attention","gemini"].includes(i.state)&&!i.publication&&!i.videoCancelled&&!i.localVideo)changes.push([i,correction.videoPrompt]);else skipped.push(i.dish);
   }
   const before=structuredClone(data);
@@ -295,7 +295,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  setVideoPrompt:(id,prompt)=>locked(async()=>{
   const i=find(id);if(!["proposed","review","attention","gemini"].includes(i.state)||i.publication)throw Error("Cannot change prompt");
-  validateMasterPrompt(prompt,{photoRequired:true});i.videoPrompt=prompt;save();return structuredClone(i);
+  validateMasterPrompt(prompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});i.videoPrompt=prompt;save();return structuredClone(i);
  }),
  attachRunwayFrame:(id,bytes)=>locked(async()=>{
   const i=find(id);if(i.state!=="proposed"||i.approvedAt||i.videoCancelled||!saveFrame)throw Error("Not proposed");
@@ -304,7 +304,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  approvePartner:(id,kind,action)=>locked(async()=>{
   if(!PARTNER_KINDS.includes(kind)||!partnerConfigured(kind))throw Error("Partner not configured");
   const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
-  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   if(kind==="runway"&&(!framePath||!i.runwayFrameReady||!fs.existsSync(framePath(id))))throw Error("Runway frame required");
   const prompt=partnerPrompt(i,kind,action);await duplicate(i);
   i.providerPrompt=prompt;i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
@@ -312,12 +312,12 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  approveVeo:(id,kind="veo")=>locked(async()=>{
   if(!veoNewAllowed||!["veo","veo-fast"].includes(kind)||!veoConfigured(kind))throw Error("Veo not configured");
   const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
-  validateMasterPrompt(i.videoPrompt,{photoRequired:true});await duplicate(i);
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});await duplicate(i);
   i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
  }),
  approveGemini:id=>locked(async()=>{
   const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
-  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="gemini";i.state="gemini";save();return structuredClone(i);
  }),
  attachVideo:(id,bytes)=>locked(async()=>{
@@ -352,7 +352,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   if(PARTNER_KINDS.includes(i.videoProvider)&&!partnerConfigured(i.videoProvider))throw Error("Partner not configured");
   if(["veo","veo-fast"].includes(i.videoProvider)&&!veoConfigured(i.videoProvider))throw Error("Veo not configured");
   const old=queue.list().find(x=>x.id===i.jobId);if(old&& !["succeeded","failed","cancelled"].includes(old.state))throw Error("Video already submitted");
-  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   const before=structuredClone(data),retired=i.localVideo?videoMedia?.retire?.(i.id):null;
   if(i.localVideo&&!retired)throw Error("Video archive required");
   try{
@@ -362,7 +362,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  retryGemini:id=>locked(async()=>{
   const i=find(id);if(i.videoProvider!=="gemini"||!["review","attention"].includes(i.state)||i.publication||i.videoCancelled||!i.approvedAt)throw Error("Cannot retry video");
-  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   const before=structuredClone(data),retired=i.localVideo?videoMedia?.retire?.(i.id):null;
   if(i.localVideo&&!retired)throw Error("Video archive required");
   try{
