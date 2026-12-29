@@ -158,3 +158,8 @@
 - Recipe cancellation reopens editable fields with validated 43-column/social schema; keeps original dish/country/type and video; restores draft without generating or publishing. Explicit full cancellation remains terminal.
 - Gemini manual steps visible together. Recent 24-hour completed meals collapsed by default; archived videos fetched when opened.
 - 66/66 automated tests passed; inline Admin JavaScript syntax and guarded installer Python syntax passed. PR against preceding release branch; deployment and actual browser/provider acceptance require user approval and verification.
+
+## 2026-12-29 — Admin simplified provider choice (candidate, not deployed)
+- Primary UI shows provider, estimated cost and production button. Provider-specific prompt defaults are prepared in the Chat package or extracted from existing English timeline; technical controls remain collapsed. Explicit paid confirmation preserved.
+- Optional runwayFrameFile and providerActions are item metadata, not changes to the 43-column recipe schema. Bridge imports selected opening frames with photos atomically, validates checksums and rolls back failed assets. Older packets remain compatible. Runway requires an authentic opening frame; old packets without it show a single file picker. Gemini Plus stays manual.
+- 69 automated tests and inline Admin syntax passed. Live UI and actual providers not exercised; no paid production.
