@@ -3827,6 +3827,7 @@ async function openRecipe(id){
           if(String(activeRecipeId)!==String(id)||String(currentLang||"en").toLowerCase()!==requestedLang)return;
           const navText={tr:["Geri","Ana sayfa"],en:["Back","Home"],de:["Zurück","Startseite"],fr:["Retour","Accueil"],es:["Atrás","Inicio"],pt:["Voltar","Início"],ru:["Назад","Главная"],ar:["رجوع","الرئيسية"],ja:["戻る","ホーム"],zh:["返回","首页"]}[requestedLang]||["Back","Home"];
           recipeFullPageBody.innerHTML='<nav class="recipe-card-viewer-nav" aria-label="Recipe navigation"><button type="button" onclick="closeModal()">← '+escapeHtml(navText[0])+'</button><button type="button" onclick="closeRecipeToHome()">'+escapeHtml(navText[1])+' ⌂</button></nav>'+payload.html;
+          recipeFullPageBody.querySelector('.nk-std-card')?.addEventListener('change',e=>{if(e.target.matches('.nk-std-switch'))e.currentTarget.querySelector('.nk-std-scroll').scrollTop=0;});
           recipeFullPage?.classList.remove("recipe-detail-mode");
           recipeFullPage?.setAttribute("aria-hidden","false");
           document.body.classList.add("recipe-full-page-open");
