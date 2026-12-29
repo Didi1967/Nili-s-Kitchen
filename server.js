@@ -426,6 +426,12 @@ app.use(
   express.static(storagePath("recipe-import-images"))
 );
 
+// Public, fixed brand asset used by the dynamic card in production.
+app.get("/standard-card-logo.png", (req, res) => {
+  res.set("Cache-Control", "public, max-age=3600");
+  res.sendFile(path.join(__dirname, "logo-transparent.png"));
+});
+
 // Local development uses a single origin: the website and API both run on
 // http://localhost:3000. Keep production's API-only root unchanged because
 // the public website is hosted separately there.
