@@ -151,3 +151,10 @@
 
 - 2026-12-29: cost deployment confirmed APPLY OK, HTTP 200 and configuration preserved by user. V3 candidate for new prompts: bright light-toned working kitchen, true frontal camera, action in first frame, physical ingredient introductions, 7–8s dish-only shot. New Chat package kitchenStandard:3, V1/V2 accepted unchanged. New partner prompts also V3; previously approved stored prompts/archives unchanged. 62 automated tests and 5 Admin script syntax checks passed. No production or generation triggered.
 - V3 limits verified: Omni hard max 4,000, Runway 1,000, master 4,500–4,999 project rule. Admin displays exact complete provider prompt length, calculates available action characters from the actual title/country/template, disables paid submit when over cap, and uses the same server prompt template (boundary/parity test). User supplies explicit cooking actions instead of carrying contradictory old timeline. No real paid test.
+
+## 2026-12-29 — Admin recovery candidate (not deployed)
+- Video-only cancellation keeps recipe, immediately reopens provider choice without automatically submitting a paid job. Explicit new approval archives prior MP4/cover and records previous attempts; active provider submissions cannot be cancelled.
+- Photo-only cancellation reopens local upload; prior photo bytes preserved on replacement, failed replacement restores prior bytes. No OpenAI API.
+- Recipe cancellation reopens editable fields with validated 43-column/social schema; keeps original dish/country/type and video; restores draft without generating or publishing. Explicit full cancellation remains terminal.
+- Gemini manual steps visible together. Recent 24-hour completed meals collapsed by default; archived videos fetched when opened.
+- 66/66 automated tests passed; inline Admin JavaScript syntax and guarded installer Python syntax passed. PR against preceding release branch; deployment and actual browser/provider acceptance require user approval and verification.
