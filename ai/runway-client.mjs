@@ -8,6 +8,7 @@ const BASE="https://api.dev.runwayml.com/v1";
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function partnerPromptText(item,kind,action){
  const omni=kind==="omni";
+ if(!omni)return "Animate the supplied chef opening frame; preserve her outfit and identity. 8s. 9:16 photorealistic "+item.dish+". Straight-on eye-level frontal camera, face and both hands visible; bright equipped modern kitchen. Female chef 35, uncovered head, tied-back long hair, natural makeup, short unpolished nails. Preserve white jacket, original left chest logo only, right chest name, right upper sleeve flag. Move from first frame. 0–7s: "+action.trim()+". Show each ingredient physically added; realistic heat, hands, gravity; no teleporting or extra branding. 7.0–8.0s exclusively stunning finished dish, static, no chef, kitchen, text or logo.";
  const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 8s. ")+
  "9:16 photorealistic "+item.dish+" ("+item.country+"). 35-year-old female chef, uncovered head, long tied-back hair, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, name right chest, flag right upper sleeve. No other branding or headwear. Bright modern light-toned equipped kitchen, shelves, appliances, daylight. Straight-on eye-level frontal camera, face and hands visible, no side/diagonal. Move from first frame. "+
  "Authentic preparation: "+action.trim()+". Show each ingredient physically added before appearing; no teleporting, vanishing or impossible changes. Real hands and heat. "+
@@ -17,6 +18,27 @@ export function partnerPromptText(item,kind,action){
 export function partnerActionLimit(item,kind){
  if(!PARTNER_KINDS.includes(kind))throw Error("Unknown video provider");
  return Math.max(0,LIMIT[kind]-partnerPromptText(item,kind,"").length);
+}
+// Legacy packages already contain real dish-specific actions in the English master timeline.
+// Do not request another model or invent ingredients; extract complete clauses within the provider limit.
+export function automaticPartnerAction(item,kind){
+ const max=partnerActionLimit(item,kind),prepared=item.providerActions?.[kind];
+ if(typeof prepared==="string"&&prepared.trim()&&prepared.trim().length<=max)return prepared.trim();
+ const timeline=String(item.videoPrompt||"").match(/TIMELINE:\s*([\s\S]*?)(?=CONTINUITY:)/)?.[1]||"";
+ const clauses=timeline.split(/\r?\n/).map(line=>{
+  const match=line.trim().match(/^(?:\d+(?:\.\d+)?\s*[–—-]\s*\d+(?:\.\d+)?s?\s*:\s*)(.+)$/i);
+  if(!match)return "";
+  const text=match[1].replace(/^\s*(?:[A-Z]{2,20}|She|The chef)\s+(?:is already\s+|starts by\s+)?/,"").trim();
+  if(/^(?:Begin visible|Only the finished|Cut directly)/i.test(text)||/final frame|dish.only/i.test(text))return "";
+  return text.split(/(?<=[.!?])\s+/)[0].replace(/[.!?]+$/,"").replace(/ on the first frame| visibly| gently| the same| matching Image 2| and withdraw hands|, withdraw hands/gi,"").trim();
+ }).filter(Boolean);
+ if(!clauses.length)return "";
+ if(clauses.join("; ").length<=max)return clauses.join("; ");
+ const chosen=[];for(const clause of clauses){
+  const candidates=clause.split(/;\s*/);
+  for(const segment of candidates){if([...chosen,segment].join("; ").length<=max)chosen.push(segment);}
+ }
+ return chosen.join("; ");
 }
 export function partnerPrompt(item,kind,action){
  if(!PARTNER_KINDS.includes(kind)||typeof action!=="string"||!action.trim())throw Error("Provider prompt required");
