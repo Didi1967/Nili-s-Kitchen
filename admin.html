@@ -1761,7 +1761,7 @@ async function previewDynamicStandardCard(id,lang){
     const box=modal.querySelector("section");
     box.innerHTML='<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><strong>Yeni standart · '+adminEscape(lang.toUpperCase())+'</strong><div><button class="primary" id="nkStdApprove" type="button">Bu dilde etkinleştir</button> <button id="nkStdClose" type="button">Kapat</button></div></div>';
     const frame=document.createElement("iframe");frame.title="Yeni standart kart önizlemesi";frame.setAttribute("sandbox","");frame.style.cssText="display:block;width:100%;height:76vh;border:0;background:#fffaf3;margin-top:10px";
-    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3">'+data.html;
+    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3;--nk-header-offset:0px">'+data.html;
     box.appendChild(frame);
     box.querySelector("#nkStdClose").onclick=()=>modal.remove();
     const button=box.querySelector("#nkStdApprove");
