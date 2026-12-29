@@ -3383,6 +3383,7 @@ async function refreshProgress(){if(progressBusy||busy||!latestData)return;progr
 
 const almatyDate=()=>{const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Almaty",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));return parts.year+"-"+parts.month+"-"+parts.day};
 const labels={proposed:"Yemek onayı bekliyor",approved:"Video hazırlığı bekliyor",preparing:"Tarif ve fotoğraf hazırlanıyor",video:"Video üretiliyor",review:"Video ve tarif onayı bekliyor",rejected:"Reddedildi",published:"Yayınlandı",publishing:"Yayınlanıyor",attention:"Kontrol gerekli",gemini:"Gemini web videosu bekliyor",recipe_review:"Sadece tarif onayı bekliyor",video_approved:"Video Instagram için onaylandı"};
+const providerCosts={seedance:"≈ $0,076/sn · $0,60–0,61 / 8 sn",omni:"$0,07/sn · ≈ $0,58 / 8 sn (2 görsel dahil)",runway:"$0,05/sn · $0,40 / 8 sn",gemini:"Ek API ücreti yok (abonelik/kota)"};
 const providerName=p=>({"veo-fast":"Veo 3.1 Fast",veo:"Veo 3.1",seedance:"Seedance Mini",gemini:"Gemini Plus",omni:"Gemini Omni 1.2 Flash",runway:"Runway Gen-4 Turbo"})[p]||"Video";
 const stateLabel=i=>i.state==="video"?providerName(i.videoProvider)+" üretiyor":labels[i.state]||i.state;
 const node=(tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e};
@@ -3511,8 +3512,9 @@ async function load(){
     }
     const provider=node("select");provider.dataset.productionProvider="true";provider.setAttribute("aria-label","Video sağlayıcısı");
     const placeholder=node("option","Sağlayıcı seç");placeholder.value="";placeholder.disabled=true;provider.append(placeholder);
-    const seed=node("option","Seedance Mini");seed.value="seedance";provider.append(seed);
-    if(chat){for(const [value,label,configured] of [["omni","Gemini Omni 1.2 Flash — 720p / 8 sn",data.omniConfigured],["runway","Runway Gen-4 Turbo — 720p / 10 sn",data.runwayConfigured],["gemini","Gemini Plus (manuel)",true]]){const option=node("option",label+(configured?"":" (bağlantı bekleniyor)"));option.value=value;option.disabled=!configured;provider.append(option);}}
+    const seed=node("option","Seedance Mini — "+providerCosts.seedance);seed.value="seedance";provider.append(seed);
+    if(chat){for(const [value,label,configured] of [["omni","Gemini Omni 1.2 Flash — 720p / 8 sn — "+providerCosts.omni,data.omniConfigured],["runway","Runway Gen-4 Turbo — 720p / 8 sn — "+providerCosts.runway,data.runwayConfigured],["gemini","Gemini Plus (manuel) — "+providerCosts.gemini,true]]){const option=node("option",label+(configured?"":" (bağlantı bekleniyor)"));option.value=value;option.disabled=!configured;provider.append(option);}}
+    const costNote=node("p","Tahmini USD: tek video, vergiler ve tekrarlar hariç. Sağlayıcı seçin.");costNote.style.cssText="font-size:0.9em;line-height:1.4";
     const partnerFields=node("div");partnerFields.hidden=true;
     const actionText=node("textarea");actionText.rows=4;actionText.style.width="100%";actionText.placeholder="Yemeğe özel İngilizce hazırlama ve pişirme hareketleri";
     const actionLabel=node("p");const frameFields=node("div");const frame=node("input");frame.type="file";frame.accept="image/jpeg,image/png,image/webp";
@@ -3527,13 +3529,13 @@ async function load(){
      else if(["omni","runway"].includes(provider.value)){
       if(!actionText.value.trim())throw Error("Yemeğe özel hazırlama hareketlerini yazın.");
       if(provider.value==="runway"&&!i.runwayFrameReady)throw Error("Önce şef başlangıç görselini yükleyin.");
-      const cost=provider.value==="omni"?"yaklaşık $0.58 / 8 sn":"yaklaşık $0.50 / 10 sn";
+      const cost=providerCosts[provider.value];
       if(confirm(providerName(provider.value)+" · "+cost+" · Ücretli üretim başlatılsın mı? Başarısız denemeler de ücretli olabilir. Yayın için ayrıca onay gerekir."))await act(i.id,"approve-"+provider.value,{action:actionText.value});
      }
-     else if(provider.value==="seedance"&&confirm("Ücretli Seedance üretimi başlatılsın mı?"))await act(i.id,"approve-dish");
+     else if(provider.value==="seedance"&&confirm("Ücretli Seedance üretimi başlatılsın mı? "+providerCosts.seedance))await act(i.id,"approve-dish");
     },true);
-    provider.onchange=()=>{const isPartner=["omni","runway"].includes(provider.value);partnerFields.hidden=!isPartner;frameFields.hidden=provider.value!=="runway";actionLabel.textContent=provider.value==="omni"?"Yemeğe özel hazırlama ve pişirme (İngilizce). Logo ve yemek görseli otomatik eklenir.":"Kısa İngilizce hazırlama hareketi (maks. 160 karakter önerilir).";actionText.maxLength=provider.value==="omni"?2900:180;actionText.value=provider.value==="omni"?(i.videoPrompt||"").split("TIMELINE:")[1]?.split("CONTINUITY:")[0]?.trim()||"":"";start.disabled=!ready||!provider.value;start.style.background=start.disabled?"#dedfd9":"#31554a";start.style.color=start.disabled?"#50554e":"white";};
-    main.append(provider,partnerFields,start);
+    provider.onchange=()=>{costNote.textContent=(providerCosts[provider.value]||"")+" · Tahmini; vergiler ve tekrarlar hariç.";const isPartner=["omni","runway"].includes(provider.value);partnerFields.hidden=!isPartner;frameFields.hidden=provider.value!=="runway";actionLabel.textContent=provider.value==="omni"?"Yemeğe özel hazırlama ve pişirme (İngilizce). Logo ve yemek görseli otomatik eklenir.":"Kısa İngilizce hazırlama hareketi (maks. 160 karakter önerilir).";actionText.maxLength=provider.value==="omni"?2900:180;actionText.value=provider.value==="omni"?(i.videoPrompt||"").split("TIMELINE:")[1]?.split("CONTINUITY:")[0]?.trim()||"":"";start.disabled=!ready||!provider.value;start.style.background=start.disabled?"#dedfd9":"#31554a";start.style.color=start.disabled?"#50554e":"white";};
+    main.append(provider,costNote,partnerFields,start);
 
    }
    if(["proposed","review","attention","gemini"].includes(i.state)&&i.chatPackage&&!i.videoCancelled){
@@ -3542,7 +3544,7 @@ async function load(){
    if((i.state==="review"||i.partnerArchiveRecovery)&&!i.localVideo&&!i.videoCancelled){const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(node("p","Gerekirse MP4 dosyasını manuel arşivleyin."),input,button("MP4 arşivle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
    if(i.state==="gemini"){const field=node("textarea");field.value=i.videoPrompt||"";field.readOnly=true;field.rows=4;field.style.cssText="width:100%;user-select:text";field.setAttribute("aria-label","Gemini video promptu");secondary.append(field,button("Promptu kopyala",async()=>{const copied=await copyTextFromField(field);feedback.textContent=copied?"Prompt kopyalandı. Gemini’ye yapıştırın.":"Metin seçildi; cihazınızın Kopyala komutunu kullanın."}),button("Orijinal logoyu indir",async()=>{const r=await req("/logo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download="Nili-Kitchen-AI.webp";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}),button("Yemek fotoğrafını indir",async()=>{const r=await req("/"+encodeURIComponent(i.id)+"/photo");const u=URL.createObjectURL(await r.blob());const a=node("a");a.href=u;a.download=i.id+".jpg";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}));const link=node("a","Gemini’yi aç");link.href="https://gemini.google.com/";link.target="_blank";link.rel="noopener noreferrer";main.append(link);link.style.cssText="display:inline-block;padding:8px 12px;border-radius:8px;background:#31554a;color:white;text-decoration:none";secondary.append(node("p","Gemini Plus: logo ve yemek fotoğrafını ekleyin, promptu yapıştırın. Dikey 9:16 MP4’ü buradan yükleyin; video süre sınırı yok."));const input=node("input");input.type="file";input.accept="video/mp4,.mp4";secondary.append(input,button("Gemini MP4 yükle",async()=>{if(!input.files[0])throw Error("MP4 seçin");const f=new FormData();f.append("video",input.files[0]);await req("/"+encodeURIComponent(i.id)+"/video-upload",{method:"POST",body:f});await load()}));}
    const gemini=i.videoProvider==="gemini";
-   const retry=button("Yeniden üret",async()=>{if(confirm(gemini?"Önceki arşiv korunarak Gemini için yeni deneme hazırlansın mı?":"Yeni ücretli "+providerName(i.videoProvider)+" denemesi başlatılsın mı? Önceki arşiv korunur."))await act(i.id,gemini?"retry-gemini":"retry-video")},!progressById.get(i.id)?.retryAllowed);
+   const retry=button("Yeniden üret",async()=>{if(confirm(gemini?"Önceki arşiv korunarak Gemini için yeni deneme hazırlansın mı?":"Yeni ücretli "+providerName(i.videoProvider)+" denemesi başlatılsın mı? "+(providerCosts[i.videoProvider]||"Ücret sağlayıcıya bağlı.")+" Önceki arşiv korunur."))await act(i.id,gemini?"retry-gemini":"retry-video")},!progressById.get(i.id)?.retryAllowed);
    retry.dataset.jobRetry=i.id;secondary.append(retry);
    const canCancel=["proposed","approved","review","attention","gemini","video","recipe_review"].includes(i.state)&&!i.publication&&i.chatPackage;
    const paidActive=["submitting","submitted","running","uncertain"].includes(progressById.get(i.id)?.jobState);

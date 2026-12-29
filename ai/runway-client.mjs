@@ -9,10 +9,10 @@ const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function partnerPrompt(item,kind,action){
  if(!PARTNER_KINDS.includes(kind)||typeof action!=="string"||!action.trim())throw Error("Provider prompt required");
  const omni=kind==="omni";
- const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 10s. ")+
+ const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 8s. ")+
  "Vertical 9:16. Photorealistic "+item.dish+" ("+item.country+"). A 35-year-old female chef, head completely uncovered, long hair tied back, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, chef name right chest, country flag right upper sleeve; no other text or branding. No headwear. Modern minimalist but fully equipped working kitchen: sleek cabinets, open shelves, bowls, utensils, induction hob, oven, soft daylight; never empty or rustic. "+
  "Authentic preparation: "+action.trim()+". Realistic hands, ingredients, heat and motion; seamless continuity. "+
- (omni?"6.0–8.0s":"8.0–10.0s")+" exclusively stunning plated finished dish, static food photography; no chef, logo, text or overlays. "+(omni?"Natural cooking sounds only, no music.":"");
+ "6.0–8.0s"+" exclusively stunning plated finished dish, static food photography; no chef, logo, text or overlays. "+(omni?"Natural cooking sounds only, no music.":"");
  if(prompt.length>LIMIT[kind])throw Error("Provider prompt too long");
  return prompt;
 }
@@ -32,7 +32,9 @@ export function createRunway({kind,enabled=false,paidApproved=false,apiKey,sharp
  return {configured,pollConfigured,validate,
  async submit(input){
   if(!configured())throw Error("Partner not configured");validate(input);
-  const body={model:MODEL[kind],promptText:input.prompt,ratio:"720:1280",duration:kind==="omni"?8:10};
+  // Previously approved Runway prompts may be retried after the duration update.
+  const promptText=kind==="runway"?input.prompt.replace("identity. 10s. ","identity. 8s. ").replace("8.0–10.0s exclusively stunning","6.0–8.0s exclusively stunning"):input.prompt;
+  const body={model:MODEL[kind],promptText,ratio:"720:1280",duration:8};
   if(kind==="omni"){
    const png=await sharp(logo()).png().toBuffer();
    if(!png.length||png.length>5*1024*1024)throw Error("Invalid logo");
