@@ -10,9 +10,9 @@ export function partnerPrompt(item,kind,action){
  if(!PARTNER_KINDS.includes(kind)||typeof action!=="string"||!action.trim())throw Error("Provider prompt required");
  const omni=kind==="omni";
  const prompt=(omni?"Use first reference image (Image 1) only for the exact original logo; second (Image 2) is the exact finished dish. 8s. ":"Animate the supplied chef opening frame; preserve her outfit and identity. 8s. ")+
- "Vertical 9:16. Photorealistic "+item.dish+" ("+item.country+"). A 35-year-old female chef, head completely uncovered, long hair tied back, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, chef name right chest, country flag right upper sleeve; no other text or branding. No headwear. Modern minimalist but fully equipped working kitchen: sleek cabinets, open shelves, bowls, utensils, induction hob, oven, soft daylight; never empty or rustic. "+
- "Authentic preparation: "+action.trim()+". Realistic hands, ingredients, heat and motion; seamless continuity. "+
- "6.0–8.0s"+" exclusively stunning plated finished dish, static food photography; no chef, logo, text or overlays. "+(omni?"Natural cooking sounds only, no music.":"");
+ "9:16 photorealistic "+item.dish+" ("+item.country+"). 35-year-old female chef, uncovered head, long tied-back hair, natural makeup, short unpolished nails, white jacket. Original logo only once on left chest, name right chest, flag right upper sleeve. No other branding or headwear. Bright modern light-toned equipped kitchen, shelves, appliances, daylight. Straight-on eye-level frontal camera, face and hands visible, no side/diagonal. Move from first frame. "+
+ "Authentic preparation: "+action.trim()+". Show each ingredient physically added before appearing; no teleporting, vanishing or impossible changes. Real hands and heat. "+
+ "7.0–8.0s"+" exclusively stunning plated finished dish, static food photography; no chef, logo, text or overlays. "+(omni?"Natural cooking sounds only, no music.":"");
  if(prompt.length>LIMIT[kind])throw Error("Provider prompt too long");
  return prompt;
 }
