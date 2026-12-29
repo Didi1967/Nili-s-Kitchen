@@ -10,6 +10,7 @@ test("both ingredients, steps, source and only standard content present",()=>{
  const html=buildStandardCard({raw,localized:{...sourceText(raw),category:"Tatlı"},lang:"tr",photo:raw.image,assetBase:"https://api.example.com",flag:"/flags/tr.svg",countryLabel:"Türkiye"});
  for(const t of ["300 g","un","2 adet","yumurta","Birleştir.","Pişir.","2 saat","4 kişi","https://example.com/recipe","Tarifler hayat bulur","nk-std-scroll"])assert.ok(html.includes(t),t);
  assert.ok(!html.includes("PRIVATE"));
+ assert.ok(html.includes("https://api.example.com/standard-card-logo.png"));
  assert.ok(!html.includes("undefined"));
 });
 test("ten languages, right-to-left handling, long content, escaping",()=>{
