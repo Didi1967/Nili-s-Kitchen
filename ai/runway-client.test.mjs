@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import {createRunway,partnerPrompt} from "./runway-client.mjs";
+import {createRunway,partnerPrompt,partnerPromptText,partnerActionLimit} from "./runway-client.mjs";
 import {createVideoQueue} from "./video-queue.mjs";
 import {approvedRunwayUrl} from "./public-recipe-video.mjs";
 
@@ -60,4 +60,20 @@ test("successful generation with inaccessible media remains a completed provider
  await q.submit(j.id);const result=await q.refresh(j.id);
  assert.equal(result.state,"succeeded");assert.equal(result.archived,false);assert.equal(result.problem,"PARTNER_ARCHIVE_FAILED");
  assert.equal(requests.filter(x=>x.method==="POST").length,1);
+});
+
+test("exact full provider prompt boundaries and matching Admin template",()=>{
+ const longDish={dish:"A".repeat(200),country:"B".repeat(200)};
+ const html=fs.readFileSync(new URL("../admin.html",import.meta.url),"utf8");
+ const adminFunction=html.slice(html.indexOf("function partnerPromptText("),html.indexOf("const partnerPromptLimits=")).trim();
+ const adminPrompt=new Function(adminFunction+"; return partnerPromptText;")();
+ for(const kind of ["runway","omni"]){
+  const sample=kind==="runway"?{dish:"Southern Chicken and Dumplings",country:"United States"}:longDish;
+  const max=kind==="runway"?1000:4000;
+  const length=partnerActionLimit(sample,kind);
+  assert(length>0);const action="a".repeat(length);
+  assert.equal(partnerPrompt(sample,kind,action).length,max);
+  assert.equal(adminPrompt(sample,kind,action),partnerPromptText(sample,kind,action));
+  assert.throws(()=>partnerPrompt(sample,kind,action+"a"),/too long/);
+ }
 });
