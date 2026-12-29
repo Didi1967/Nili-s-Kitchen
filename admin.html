@@ -1014,6 +1014,18 @@ body {
       </div>
       <div class="admin-table-card" style="margin-top:18px">
         <h2>Recipe card üretimi ve onay kuyruğu</h2>
+        <div style="display:grid;gap:10px;margin:14px 0;padding:14px;border:1px solid #b9cbb9;border-radius:16px;background:#f3f8ef">
+          <strong>Yeni standart · İngilizce (EN)</strong>
+          <p class="admin-status-line" style="margin:0">Yalnızca yayındaki tarifler. Her seferinde en fazla 10 eksik EN kartı; mevcut yeni kartlar atlanır, eski kartlar korunur. Doğrulanamayan kart etkinleştirilmez. Çeviri gerekirse API kullanılabilir. İşlem sürerken bu sayfayı açık tutun.</p>
+          <div class="approved-row-actions" style="display:flex;flex-wrap:wrap;gap:8px">
+            <button id="nkEnInventory" type="button" onclick="scanStandardEnglishInventory()">EN durumunu say</button>
+            <button class="primary" id="nkEnStart" type="button" onclick="runStandardEnglishBatch()">10 EN kart üret ve etkinleştir</button>
+            <button id="nkEnStop" type="button" onclick="stopStandardEnglishBatch()" disabled>Bu karttan sonra dur</button>
+          </div>
+          <p id="nkEnStatus" role="status" aria-live="polite" class="admin-status-line" style="margin:0">Henüz işlem yapılmadı.</p>
+          <ul id="nkEnFailures" style="margin:0;padding-inline-start:24px;overflow-wrap:anywhere"></ul>
+        </div>
+        <h3>Eski kart motoru</h3>
         <p class="admin-status-line">Otomatik kart üretimi kapalıdır. Tarif onayı ve Excel aktarımı kart üretmez. Üretimi bu panelden başlatın.</p>
         <p class="admin-status-line">Yeni kartlar onaylanana kadar mevcut yemek görseli değişmez. Toplu üretim sunucuda arka planda sırayla çalışır.</p>
         <div style="display:grid;gap:10px;margin:14px 0;padding:12px;border:1px solid #eadcc7;border-radius:16px;background:#fff">
@@ -1792,6 +1804,130 @@ async function previewDynamicStandardCard(id,lang){
     }catch(error){alert(error.message);button.disabled=false;}};
   }catch(error){if(modal.isConnected){modal.querySelector("p").textContent=error.message;}}
 }
+
+// EN-only dynamic standard migration. Browser queue: no silent automatic retry,
+// no legacy generation/approval/delete, no other languages. A maximum of ten
+// candidate attempts per explicit user confirmation.
+let nkEnBusy=false, nkEnStopRequested=false;
+const nkEnFailedThisSession=new Set();
+const NK_EN_BATCH_LIMIT=10;
+function setNkEnBusy(busy){
+  nkEnBusy=busy;
+  for(const id of ["nkEnInventory","nkEnStart"]){const button=document.getElementById(id);if(button)button.disabled=busy;}
+  const stop=document.getElementById("nkEnStop");if(stop)stop.disabled=!busy;
+}
+function nkEnStatus(text){const el=document.getElementById("nkEnStatus");if(el)el.textContent=text;}
+async function nkEnRequest(path,options={}){
+  const ctrl=new AbortController();
+  const timer=setTimeout(()=>ctrl.abort(),90000);
+  try{
+    const response=await adminFetch(API_BASE+path,{...options,signal:ctrl.signal});
+    let result;try{result=await response.json();}catch{throw Object.assign(Error("Sunucudan geçerli yanıt alınamadı"),{status:response.status});}
+    if(!response.ok||!result.success)throw Object.assign(Error(result.error||"İşlem başarısız"),{status:response.status});
+    return result;
+  } finally {clearTimeout(timer);}
+}
+async function collectStandardEnglishInventory(){
+  const rows=new Map();
+  let page=1,pages=1;
+  do{
+    const params=new URLSearchParams({status:"published",page:String(page),limit:"100"});
+    const data=await nkEnRequest("/admin/approved-recipes/manage?"+params);
+    if(!Array.isArray(data.recipes)||!Number.isSafeInteger(Number(data.pagination?.pages))||Number(data.pagination.pages)<1)throw Error("Tarif listesi eksik");
+    pages=Number(data.pagination.pages);
+    for(const row of data.recipes){
+      if(row?.id&&row.managementState==="published"&&row.status==="approved"&&!row.archived&&!row.deleted&&row.publishEnabled!==false)rows.set(String(row.id),row);
+    }
+    if(page>=1000&&page<pages)throw Error("Tarif listesi güvenlik sınırını aştı");
+    page++;
+  }while(page<=pages);
+  const all=[...rows.values()];
+  const pending=all.filter(row=>row.standardCardLanguages?.en?.version!=="standard-dynamic-v1");
+  return {total:all.length,active:all.length-pending.length,pending};
+}
+async function scanStandardEnglishInventory(){
+  if(nkEnBusy)return;
+  setNkEnBusy(true);nkEnStatus("Yayındaki tarifler sayılıyor…");
+  try{
+    const i=await collectStandardEnglishInventory();
+    nkEnStatus(`Toplam: ${i.total} · EN hazır: ${i.active} · EN bekleyen: ${i.pending.length} · Bu oturumda başarısız: ${i.pending.filter(r=>nkEnFailedThisSession.has(String(r.id))).length}`);
+  }catch(e){nkEnStatus("Sayım durdu: "+e.message);}
+  finally{setNkEnBusy(false);}
+}
+function verifyStandardEnglishMedia(html){
+  return new Promise((resolve,reject)=>{
+    if(typeof html!=="string"||!html.includes("nk-std-card")){reject(Error("Kart önizlemesi eksik"));return;}
+    const frame=document.createElement("iframe");
+    frame.setAttribute("sandbox","allow-same-origin");
+    frame.setAttribute("aria-hidden","true");
+    frame.style.cssText="position:fixed;width:380px;height:700px;left:-10000px;top:0;pointer-events:none";
+    let settled=false,timer;
+    const finish=(error)=>{if(settled)return;settled=true;clearTimeout(timer);frame.remove();error?reject(error):resolve();};
+    frame.addEventListener("load",()=>{
+      try{
+        const doc=frame.contentDocument,card=doc?.querySelector(".nk-std-card");
+        if(!card)return;
+        if(card.lang!=="en")return finish(Error("Kart dili EN değil"));
+        const required=[doc.querySelector(".nk-std-logo"),doc.querySelector(".nk-std-food"),doc.querySelector(".nk-std-brand img")];
+        const flag=doc.querySelector(".nk-std-country img");if(flag)required.push(flag);
+        if(!required.every(img=>img?.complete&&img.naturalWidth>0))return finish(Error("Logo, yemek fotoğrafı veya bayrak yüklenemedi"));
+        if(!doc.querySelector(".nk-std-ingredients li")||!doc.querySelector(".nk-std-method li"))return finish(Error("Malzeme veya tarif eksik"));
+        finish();
+      }catch(e){finish(Error("Kart görselleri doğrulanamadı"));}
+    });
+    timer=setTimeout(()=>finish(Error("Kart görsel denetimi zaman aşımına uğradı")),30000);
+    frame.srcdoc='<!doctype html><meta charset="utf-8"><body style="margin:0">'+html;
+    document.body.appendChild(frame);
+  });
+}
+function nkEnFailure(row,error){
+  const list=document.getElementById("nkEnFailures");
+  if(list){const li=document.createElement("li");li.textContent=(row.adminTitleTr||row.title||row.id)+": "+error.message;list.appendChild(li);}
+}
+function stopStandardEnglishBatch(){nkEnStopRequested=true;nkEnStatus("Durdurma istendi. Başka kart başlatılmayacak.");}
+async function runStandardEnglishBatch(){
+  if(nkEnBusy)return;
+  if(!confirm("En fazla 10 eksik İngilizce standart kartı doğrulayıp etkinleştireceğiz. Gerekirse mevcut çeviri sağlayıcısı ücretli istek yapabilir. Eski kartlar ve tarifler silinmeyecek. Devam?"))return;
+  setNkEnBusy(true);nkEnStopRequested=false;
+  let ok=0,failed=0,skipped=0,attempted=0,candidates=[],noMore=false;
+  try{
+    nkEnStatus("Eksik EN kartlar belirleniyor…");
+    const inventory=await collectStandardEnglishInventory();
+    candidates=inventory.pending.filter(row=>!nkEnFailedThisSession.has(String(row.id))).slice(0,NK_EN_BATCH_LIMIT);
+    if(!candidates.length){noMore=true;nkEnStatus(`EN hazır: ${inventory.active}/${inventory.total} · Bu oturumda tekrar denenmeyenler: ${inventory.pending.length}`);return;}
+    for(const row of candidates){
+      if(nkEnStopRequested)break;
+      attempted++;
+      const id=encodeURIComponent(String(row.id));
+      try{
+        nkEnStatus(`${attempted}/${candidates.length} · ${row.adminTitleTr||row.title||row.id} · Hazır: ${ok}, hata: ${failed}`);
+        const langs=await nkEnRequest("/admin/recipe-card/"+id+"/languages");
+        if(langs.cards?.find(c=>c.lang==="en")?.standardActive){skipped++;continue;}
+        if(nkEnStopRequested)break;
+        const result=await nkEnRequest("/admin/recipe-card/"+id+"/en/standard-preview",{method:"POST"});
+        await verifyStandardEnglishMedia(result.html);
+        if(nkEnStopRequested)break;
+        if(!result.token||result.version!=="standard-dynamic-v1")throw Error("Önizleme sürümü veya onayı eksik");
+        await nkEnRequest("/admin/recipe-card/"+id+"/en/standard-approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:result.token})});
+        const verify=await nkEnRequest("/admin/recipe-card/"+id+"/languages");
+        if(!verify.cards?.find(c=>c.lang==="en")?.standardActive)throw Error("Etkinleştirme doğrulanamadı");
+        ok++;
+      }catch(error){
+        failed++;nkEnFailedThisSession.add(String(row.id));nkEnFailure(row,error);
+        // One network/auth/server failure halts the batch; 409 recipe-specific
+        // validation errors and media failures can be skipped safely.
+        if(error.name==="AbortError"||error instanceof TypeError||[401,403,429].includes(error.status)||error.status>=500){nkEnStopRequested=true;break;}
+      }
+      if(!nkEnStopRequested)await new Promise(resolve=>setTimeout(resolve,1500));
+    }
+  }catch(error){nkEnFailure({title:"Toplu işlem"},error);nkEnStopRequested=true;}
+  finally{
+    if(!noMore)nkEnStatus(`${nkEnStopRequested?"Durduruldu":"Parti tamamlandı"} · Etkin: ${ok} · Hata: ${failed} · Zaten hazır: ${skipped}. Yeni parti için yeniden başlatın.`);
+    setNkEnBusy(false);
+    if(typeof loadApprovedRecipeManager==="function")await loadApprovedRecipeManager(approvedRecipePage);
+  }
+}
+
 async function disableDynamicStandardCard(id,lang){
  if(!confirm("Bu dilde eski karta dönülsün mü? Eski kart silinmeyecek."))return;
  try{
