@@ -19,8 +19,15 @@ export function publicIPv4(ip){
  const [a,b,c]=ip.split(".").map(Number);
  return !(a===0||a===10||a===127||a>=224||(a===100&&b>=64&&b<=127)||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&(b===0||b===168||(b===88&&c===99)))||(a===198&&(b===18||b===19||(b===51&&c===100)))||(a===203&&b===0&&c===113));
 }
-export async function downloadProviderVideo(raw){
- const u=approvedDownloadUrl(raw);
+export async function downloadProviderVideo(raw){return downloadUrl(approvedDownloadUrl(raw));}
+// Runway documents a CloudFront distribution; reject other hosts and redirects.
+export function approvedRunwayUrl(raw){
+ const u=new URL(raw);
+ if(u.protocol!=="https:"||u.username||u.password||u.port||u.hostname!=="dnznrvs05pmza.cloudfront.net")throw Error("Runway archive host unavailable");
+ return u;
+}
+export async function downloadRunwayVideo(raw){return downloadUrl(approvedRunwayUrl(raw));}
+async function downloadUrl(u){
  const records=await lookup(u.hostname,{all:true,family:4});
  if(!records.length||records.some(r=>!publicIPv4(r.address)))throw Error("Video archive download unavailable");
  // Pin the checked IPv4 address while retaining normal TLS hostname validation.
