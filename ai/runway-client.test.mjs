@@ -28,11 +28,17 @@ test("Omni submits 8s 720p with original logo and finished dish and polls existi
  assert.match(prompt,/6.0–8.0s/);assert.match(prompt,/logo only once on left chest/);
  assert.deepEqual(await createRunway({...opts,paidApproved:false}).status(id),{status:"succeeded",videoBytes:Buffer.from("mp4")});
 });
-test("Runway uses only opening frame, 10s and prompt <=1000",async()=>{
+test("Legacy Runway 10s prompt is adjusted on a new submission only",async()=>{
+ const {client,requests}=mock("runway");
+ const old=partnerPrompt(item,"runway",action).replace("identity. 8s. ","identity. 10s. ").replace("6.0–8.0s exclusively stunning","8.0–10.0s exclusively stunning");
+ await client.submit({prompt:old,referencePhoto:photo});
+ const b=requests[0].body;assert.equal(b.duration,8);assert.match(b.promptText,/identity\. 8s\./);assert.match(b.promptText,/6.0–8.0s/);assert(!b.promptText.includes("10.0s"));
+});
+test("Runway uses only opening frame, 8s and prompt <=1000",async()=>{
  const {client,requests}=mock("runway"),prompt=partnerPrompt(item,"runway",action);
- assert(prompt.length<=1000);assert.match(prompt,/8.0–10.0s/);assert.throws(()=>partnerPrompt(item,"runway","a".repeat(1000)),/too long/);
+ assert(prompt.length<=1000);assert.match(prompt,/6.0–8.0s/);assert.throws(()=>partnerPrompt(item,"runway","a".repeat(1000)),/too long/);
  await client.submit({prompt,referencePhoto:photo});
- const b=requests[0].body;assert.equal(b.model,"gen4_turbo");assert.equal(b.duration,10);assert.equal(b.ratio,"720:1280");assert.equal(b.promptImage,"data:image/jpeg;base64,anBlZw==");assert(!("references" in b));
+ const b=requests[0].body;assert.equal(b.model,"gen4_turbo");assert.equal(b.duration,8);assert.equal(b.ratio,"720:1280");assert.equal(b.promptImage,"data:image/jpeg;base64,anBlZw==");assert(!("references" in b));
 });
 test("queue uses correct reference and archives once, no second paid submission",async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-runway-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
