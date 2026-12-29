@@ -1,5 +1,7 @@
 import fs from "node:fs";
+import {randomUUID} from "node:crypto";
 import path from "node:path";
+import {createRunway} from "./runway-client.mjs";
 import {createVeo} from "./veo-client.mjs";
 import {createVideoQueue} from "./video-queue.mjs";
 import {createProductionStudio} from "./production-studio.mjs";
@@ -26,11 +28,22 @@ export function createProductionIntegration({xlsx,sharp,client,model,imageModel,
   if(status.video&&!status.cover){await videoMedia.recoverCover(id);return;}
   await videoMedia.store(id,bytes);
  };
- const queue=createVideoQueue({veoProvider:veo,veoFastProvider:veoFast,archiveVeo,file:path.join(privateDir,"production-video-queue.json"),provider,referencePhoto:id=>fs.readFileSync(content.photoPath(id))});
+ const opts={enabled:process.env.NILI_RUNWAY_ENABLED==="true",paidApproved:process.env.NILI_RUNWAY_PAID_APPROVED==="true",apiKey:process.env.NILI_RUNWAY_API_KEY,sharp};
+ const omni=createRunway({...opts,kind:"omni"}),runway=createRunway({...opts,kind:"runway"});
+ const frameDir=path.join(privateDir,"runway-frames");
+ const framePath=id=>{if(!/^[0-9a-f-]{36}$/.test(id))throw Error("Invalid photo identity");return path.join(frameDir,id+".jpg");};
+ const saveFrame=async(id,bytes)=>{
+  if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>20*1024*1024)throw Error("Runway frame required");
+  const {data,info}=await sharp(bytes,{limitInputPixels:25_000_000}).rotate().resize(720,1280,{fit:"inside",withoutEnlargement:true}).jpeg({quality:90}).toBuffer({resolveWithObject:true});
+  if(info.width<360||info.height<640||Math.abs(info.width/info.height-9/16)>0.005||data.length>5*1024*1024)throw Error("Runway frame must be vertical 9:16");
+  fs.mkdirSync(frameDir,{recursive:true,mode:0o700});const target=framePath(id),tmp=target+"."+randomUUID()+".tmp";
+  try{fs.writeFileSync(tmp,data,{flag:"wx",mode:0o600});fs.renameSync(tmp,target);}finally{fs.rmSync(tmp,{force:true});}
+ };
+ const queue=createVideoQueue({omniProvider:omni,runwayProvider:runway,referenceFrame:id=>fs.readFileSync(framePath(id)),veoProvider:veo,veoFastProvider:veoFast,archiveVeo,file:path.join(privateDir,"production-video-queue.json"),provider,referencePhoto:id=>fs.readFileSync(content.photoPath(id))});
  const editor=createProductionEditor({client,model,history:guard.history});
  const studio=createProductionStudio({file:path.join(privateDir,"production-state.json"),queue,recipeClient:content,
   selectDishes:editor.selectDishes,makePrompt:editor.makePrompt,checkDuplicate:guard.checkDuplicate,snapshotDuplicateCheck:guard.snapshotDuplicateCheck,
-  archiveDownload,strictVideoPrompt:typeof provider.validate==="function",videoMedia,veoConfigured:kind=>kind==="veo-fast"?veoFast.configured():veo.configured(),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
+  archiveDownload,veoNewAllowed:false,partnerConfigured:kind=>kind==="omni"?omni.configured():kind==="runway"?runway.configured():false,framePath,saveFrame,strictVideoPrompt:typeof provider.validate==="function",videoMedia,veoConfigured:kind=>kind==="veo-fast"?veoFast.configured():veo.configured(),generatePhoto:content.generatePhoto,describeDishes:editor.describeDishes,previewEnabled,chatMode,photoPath:content.photoPath,savePhoto:content.savePhoto,
   publish(item){
    // All reads/duplicate check and writes are synchronous in the single PM2 process.
    const approved=readApproved();

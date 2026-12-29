@@ -406,3 +406,29 @@ test("Reels preparation caption is exact and manual Instagram tracking does not 
  assert.equal(studio.videoArchive().items[0].recipeId,"NK-001690");assert.deepEqual(counts(),{submissions:0,published:0});
  await assert.rejects(studio.markInstagramPublished(id,"true"));
 });
+
+test("Omni and Runway require separate approval, correct reference, no publish before review",async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nili-partner-studio-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const archived=new Set(),calls=[];let configured=false;
+ const mock=kind=>({configured:()=>configured,submit:async input=>{calls.push([kind,input]);return{id:kind};},status:async()=>({status:"succeeded",videoBytes:Buffer.from("mp4")})});
+ const framePath=id=>path.join(dir,id+".frame"),photoPath=id=>path.join(dir,id+".jpg");
+ const q=createVideoQueue({file:path.join(dir,"queue.json"),provider:{configured:()=>true,submit:()=>assert.fail("wrong provider")},omniProvider:mock("omni"),runwayProvider:mock("runway"),referencePhoto:id=>fs.readFileSync(photoPath(id)),referenceFrame:id=>fs.readFileSync(framePath(id)),archiveVeo:async id=>archived.add(id)});
+ const {studio,counts}=fixture(t,{chatMode:true,queue:q,veoNewAllowed:false,veoConfigured:()=>true,partnerConfigured:()=>configured,framePath,saveFrame:async(id,bytes)=>fs.writeFileSync(framePath(id),bytes),photoPath,savePhoto:async(id,bytes)=>fs.writeFileSync(photoPath(id),bytes),videoMedia:{status:id=>({video:archived.has(id),cover:archived.has(id)})}});
+ const p={...chatPackage(),date:"2026-12-24"};p.items.forEach(i=>i.videoPrompt=validMaster());
+ const b=await studio.importBridgePackage({payload:p,photos:new Map(p.items.map(i=>[i.photoFile,Buffer.from("photo")])),commit:"a".repeat(40)});
+ const [a,r]=b.items;
+ await assert.rejects(studio.approveVeo(a.id),/not configured/);
+ await assert.rejects(studio.approvePartner(a.id,"omni","Cook gently"),/not configured/);
+ configured=true;
+ await assert.rejects(studio.approvePartner(r.id,"runway","Cook gently"),/frame required/);
+ await studio.attachRunwayFrame(r.id,Buffer.from("chef"));
+ await studio.approvePartner(a.id,"omni","Cook gently");await studio.approvePartner(r.id,"runway","Cook gently");
+ await assert.rejects(studio.attachRunwayFrame(r.id,Buffer.from("other")),/Not proposed/);
+ await assert.rejects(studio.approvePartner(r.id,"omni","Cook gently"),/Not proposed/);
+ assert.equal(calls.length,0);await studio.tick();assert.equal(calls.length,2);
+ assert.deepEqual(calls.map(([kind,input])=>[kind,input.referencePhoto.toString()]),[["omni","photo"],["runway","chef"]]);
+ await studio.tick();assert.equal(counts().published,0);
+ const items=studio.list().batches[0].items;assert.equal(items[0].state,"review");assert.equal(items[1].state,"review");assert.equal(items[0].videoPrompt,validMaster());
+ assert.equal(studio.videoArchive({provider:"omni"}).total,1);
+ await studio.approveVideo(a.id);assert.equal(counts().published,1);
+});

@@ -3,6 +3,8 @@ import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
 import {validateChatPackage} from "./production-chat-package.mjs";
+import {PARTNER_KINDS,partnerPrompt} from "./runway-client.mjs";
+const archivedKinds=["veo","veo-fast",...PARTNER_KINDS];
 import {validateMasterPrompt} from "./video-master-prompt.mjs";
 
 // Never persist raw provider messages, requests, prompts, or credentials.
@@ -21,7 +23,7 @@ export function previewErrorCode(error){
  return "PREVIEW_UNKNOWN_ERROR";
 }
 
-export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,videoMedia,archiveDownload,strictVideoPrompt=false,veoConfigured=()=>false,clock=()=>new Date()}){
+export function createProductionStudio({file,queue,recipeClient,selectDishes,makePrompt,checkDuplicate,snapshotDuplicateCheck,publish,generatePhoto,describeDishes,previewEnabled=false,chatMode=false,savePhoto,photoPath,videoMedia,archiveDownload,strictVideoPrompt=false,veoConfigured=()=>false,veoNewAllowed=true,partnerConfigured=()=>false,framePath,saveFrame,clock=()=>new Date()}){
  let data=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,"utf8")):{batches:[]};
  let busy=false;
  for(const i of data.batches.flatMap(b=>b.items)){if(["preparing","publishing"].includes(i.state)){i.state="attention";save();}if(i.previewState==="preparing"){i.previewState="attention";save();}}
@@ -119,6 +121,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  async function duplicate(i){if(typeof checkDuplicate!=="function")throw Error("Catalog unavailable");const result=await checkDuplicate(i);if(result!==false)throw Error("Duplicate or unverified catalog");}
  return {
  list:()=>structuredClone(data),
+ partnerConfigured,
  veoConfigured:(kind="veo")=>veoConfigured(kind),
  adminList:()=>{
   const jobs=new Map(queue.list().map(j=>[j.id,j])),now=clock().getTime();
@@ -128,7 +131,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   delete view.supersededBatches;return view;
  },
  videoArchive:({page=1,provider="all",query=""}={})=>{
-  const allowed=new Set(["all","seedance","gemini","veo","veo-fast","unknown"]);
+  const allowed=new Set(["all","seedance","gemini","veo","veo-fast","omni","runway","unknown"]);
   if(!allowed.has(provider)||typeof query!=="string"||query.length>100||!Number.isSafeInteger(page)||page<1)throw Error("Invalid video archive filter");
   const jobs=new Map(queue.list().map(j=>[j.id,j])),needle=key(query),size=12;
   const rows=data.batches.flatMap(b=>b.items.flatMap(i=>{
@@ -294,8 +297,20 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   const i=find(id);if(!["proposed","review","attention","gemini"].includes(i.state)||i.publication)throw Error("Cannot change prompt");
   validateMasterPrompt(prompt,{photoRequired:true});i.videoPrompt=prompt;save();return structuredClone(i);
  }),
+ attachRunwayFrame:(id,bytes)=>locked(async()=>{
+  const i=find(id);if(i.state!=="proposed"||i.approvedAt||i.videoCancelled||!saveFrame)throw Error("Not proposed");
+  await saveFrame(id,bytes);i.runwayFrameReady=true;save();return structuredClone(i);
+ }),
+ approvePartner:(id,kind,action)=>locked(async()=>{
+  if(!PARTNER_KINDS.includes(kind)||!partnerConfigured(kind))throw Error("Partner not configured");
+  const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
+  validateMasterPrompt(i.videoPrompt,{photoRequired:true});
+  if(kind==="runway"&&(!framePath||!i.runwayFrameReady||!fs.existsSync(framePath(id))))throw Error("Runway frame required");
+  const prompt=partnerPrompt(i,kind,action);await duplicate(i);
+  i.providerPrompt=prompt;i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
+ }),
  approveVeo:(id,kind="veo")=>locked(async()=>{
-  if(!["veo","veo-fast"].includes(kind)||!veoConfigured(kind))throw Error("Veo not configured");
+  if(!veoNewAllowed||!["veo","veo-fast"].includes(kind)||!veoConfigured(kind))throw Error("Veo not configured");
   const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true});await duplicate(i);
   i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
@@ -307,9 +322,10 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  attachVideo:(id,bytes)=>locked(async()=>{
   const i=find(id),final=["published","video_approved"].includes(i.state);
-  if(!videoMedia||!["gemini","review","published","video_approved"].includes(i.state)||i.videoCancelled)throw Error("Video upload not available");
+  const recovery=i.state==="attention"&&PARTNER_KINDS.includes(i.videoProvider)&&queue.list().some(j=>j.id===i.jobId&&j.state==="succeeded"&&j.problem==="PARTNER_ARCHIVE_FAILED");
+  if(!videoMedia||(!recovery&&!["gemini","review","published","video_approved"].includes(i.state))||i.videoCancelled)throw Error("Video upload not available");
   const present=mediaStatus(i);if(present.video||present.cover)throw Error("Video upload not available");
-  await videoMedia.store(id,bytes);i.localVideo=true;if(!final)i.state="review";save();return structuredClone(i);
+  await videoMedia.store(id,bytes);i.localVideo=true;if(recovery){delete i.problem;delete i.partnerArchiveRecovery;}if(!final)i.state="review";save();return structuredClone(i);
  }),
  markInstagramPublished:(id,published)=>locked(async()=>{
   const i=find(id);
@@ -333,6 +349,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  retryVideo:id=>locked(async()=>{
   const i=find(id);if(!["review","attention"].includes(i.state)||i.publication||i.videoCancelled||i.videoProvider==="gemini"||!i.approvedAt)throw Error("Cannot retry video");
+  if(PARTNER_KINDS.includes(i.videoProvider)&&!partnerConfigured(i.videoProvider))throw Error("Partner not configured");
   if(["veo","veo-fast"].includes(i.videoProvider)&&!veoConfigured(i.videoProvider))throw Error("Veo not configured");
   const old=queue.list().find(x=>x.id===i.jobId);if(old&& !["succeeded","failed","cancelled"].includes(old.state))throw Error("Video already submitted");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true});
@@ -340,7 +357,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   if(i.localVideo&&!retired)throw Error("Video archive required");
   try{
    i.previousAttempts??=[];if(i.jobId||i.submissionDay||retired)i.previousAttempts.push({jobId:i.jobId,day:i.submissionDay,videoUrl:i.videoUrl,archive:retired?.id});
-   delete i.jobId;delete i.videoUrl;delete i.submissionDay;delete i.problem;delete i.reviewNotifiedAt;delete i.reviewNotificationAttemptAt;delete i.localVideo;i.videoProvider=["veo","veo-fast"].includes(i.videoProvider)?i.videoProvider:"seedance";i.state="approved";save();return structuredClone(i);
+   delete i.partnerArchiveRecovery;delete i.jobId;delete i.videoUrl;delete i.submissionDay;delete i.problem;delete i.reviewNotifiedAt;delete i.reviewNotificationAttemptAt;delete i.localVideo;i.videoProvider=archivedKinds.includes(i.videoProvider)?i.videoProvider:"seedance";i.state="approved";save();return structuredClone(i);
   }catch(e){data=before;retired?.rollback();throw e;}
  }),
  retryGemini:id=>locked(async()=>{
@@ -355,8 +372,8 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  reject:id=>locked(async()=>{const i=find(id);if(!["proposed","review"].includes(i.state))throw Error("Cannot reject");markCompleted(i,"rejected");i.recipeCancelled=true;i.videoCancelled=true;save();}),
  tick:()=>locked(async()=>{for(const i of data.batches.flatMap(b=>b.items)){
- if(i.state==="approved"){i.state="preparing";save();try{await duplicate(i);if(chatMode){if(!i.chatPackage||!i.draft||!i.videoPrompt||!i.photoReady)throw Error("ChatGPT package required");}else{i.draft=await recipeClient.generate({dish:i.dish,country:i.country,language:"tr"});}await duplicate(i);if(!chatMode&&generatePhoto&&!i.photoReady){try{await generatePhoto(i);i.photoReady=true;}catch{i.photoReady=false;}save();}const prompt=chatMode?i.videoPrompt:await makePrompt(i);i.jobId=queue.enqueue(prompt,["veo","veo-fast"].includes(i.videoProvider)?{referenceId:i.id,provider:i.videoProvider}:photoPath&&i.photoReady?{referenceId:i.id}:undefined).id;i.state="video";save();}catch{i.state="attention";i.problem="Tarif veya video hazırlığı tamamlanamadı";save();}}
- if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){i.submissionDay=day();save();j=await queue.submit(j.id);if(j.problem==="VIDEO_PREFLIGHT_FAILED"){delete i.submissionDay;save();}}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&["veo","veo-fast"].includes(i.videoProvider)&&j.archived&&mediaStatus(i).video&&mediaStatus(i).cover){i.localVideo=true;i.state="review";save();}else if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";if(["veo","veo-fast"].includes(i.videoProvider))i.problem=j.problem==="VEO_ARCHIVE_FAILED"?"Veo videosu arşivlenemedi veya format geçersiz":"Veo üretimi tamamlanamadı; tekrar başlatmadan önce kontrol edin";save();}}
+ if(i.state==="approved"){i.state="preparing";save();try{await duplicate(i);if(chatMode){if(!i.chatPackage||!i.draft||!i.videoPrompt||!i.photoReady)throw Error("ChatGPT package required");}else{i.draft=await recipeClient.generate({dish:i.dish,country:i.country,language:"tr"});}await duplicate(i);if(!chatMode&&generatePhoto&&!i.photoReady){try{await generatePhoto(i);i.photoReady=true;}catch{i.photoReady=false;}save();}const prompt=PARTNER_KINDS.includes(i.videoProvider)?i.providerPrompt:chatMode?i.videoPrompt:await makePrompt(i);i.jobId=queue.enqueue(prompt,archivedKinds.includes(i.videoProvider)?{referenceId:i.id,provider:i.videoProvider}:photoPath&&i.photoReady?{referenceId:i.id}:undefined).id;i.state="video";save();}catch{i.state="attention";i.problem="Tarif veya video hazırlığı tamamlanamadı";save();}}
+ if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){i.submissionDay=day();save();j=await queue.submit(j.id);if(j.problem==="VIDEO_PREFLIGHT_FAILED"){delete i.submissionDay;save();}}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&archivedKinds.includes(i.videoProvider)&&j.archived&&mediaStatus(i).video&&mediaStatus(i).cover){i.localVideo=true;i.state="review";save();}else if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";if(j.problem==="PARTNER_ARCHIVE_FAILED"){i.problem="Video üretildi, otomatik arşivlenemedi. Runway hesabından MP4 indirip yükleyin; tekrar ücretli üretim başlatmayın.";i.partnerArchiveRecovery=true;}else if(archivedKinds.includes(i.videoProvider))i.problem=j.problem==="VEO_ARCHIVE_FAILED"?"Video arşivlenemedi veya format geçersiz":"Video üretimi tamamlanamadı; tekrar başlatmadan önce kontrol edin";save();}}
  }await previewTick();}),
  photoFile:id=>{const i=find(id);if(!i.photoReady||!photoPath)throw Error("Photo unavailable");return photoPath(id);},
  attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}),
