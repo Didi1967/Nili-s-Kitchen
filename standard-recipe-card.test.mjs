@@ -89,3 +89,17 @@ test("footer is outside the only scroll container and full card uses viewport he
  assert.match(html,/height:calc\(100dvh - var\(--nk-header-offset,60px\)\)/);
  assert.match(html,/\.nk-std-scroll\{flex:1 1 0;min-height:0;overflow:auto/);
 });
+
+
+test("ingredient quantities and step numbers share a compact logical column in every language",()=>{
+ for(const lang of Object.keys(CARD_LABELS)){
+  const raw=sample();
+  const html=buildStandardCard({raw,localized:{title:"Recipe",ingredients:["300 g flour","salt as needed"],steps:["Mix","Serve"]},lang,photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Country"});
+  assert.match(html,/\.nk-std-ingredients li,\.nk-std-method li\{display:grid;grid-template-columns:minmax\(0,clamp\(3\.25rem,10cqw,4\.5rem\)\) minmax\(0,1fr\);column-gap:clamp\(8px,1\.4cqw,12px\)/);
+  assert.match(html,/\.nk-std-amount,\.nk-std-num\{[^}]*text-align:end/);
+  assert.match(html,/<li><span class="nk-std-amount">300 g<\/span><span>flour<\/span><\/li>/);
+  assert.match(html,/<li><span class="nk-std-amount" aria-hidden="true"><\/span><span>salt as needed<\/span><\/li>/);
+  assert.match(html,/<li><span class="nk-std-num">01<\/span><span>Mix<\/span><\/li>/);
+  assert.ok(html.includes(lang==="ar"?'dir="rtl"':'dir="ltr"'));
+ }
+});
