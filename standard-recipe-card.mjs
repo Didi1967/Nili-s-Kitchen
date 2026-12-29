@@ -87,7 +87,7 @@ const icons=[
 export const STANDARD_CARD_CSS=`
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 .nk-std-card,.nk-std-card *{box-sizing:border-box}
-.nk-std-card{--nk-green:#315c45;--nk-orange:#ef6a1a;--nk-bg:#fffaf3;--nk-line:#eadcc9;--nk-text:#172033;--nk-muted:#697386;position:relative;isolation:isolate;background:var(--nk-bg);color:var(--nk-text);width:min(100%,760px);margin:auto;container-type:inline-size;display:flex;flex-direction:column;max-height:calc(100dvh - 76px);overflow:hidden;text-align:start;font-family:Manrope,Arial,sans-serif!important}
+.nk-std-card{--nk-green:#315c45;--nk-orange:#ef6a1a;--nk-bg:#fffaf3;--nk-line:#eadcc9;--nk-text:#172033;--nk-muted:#697386;position:relative;isolation:isolate;background:var(--nk-bg);color:var(--nk-text);width:min(100%,760px);margin:0 auto;container-type:inline-size;display:flex;flex-direction:column;height:calc(100dvh - var(--nk-header-offset,76px));max-height:none;overflow:hidden;text-align:start;font-family:Manrope,Arial,sans-serif!important}
 .nk-std-card h1,.nk-std-card h2{font-family:Manrope,Arial,sans-serif!important;font-weight:600;line-height:1.12;color:var(--nk-green);margin:0;overflow-wrap:anywhere}
 .nk-std-card p,.nk-std-card li,.nk-std-card span,.nk-std-card strong,.nk-std-card small{font-family:Manrope,Arial,sans-serif!important}
 .nk-std-fixed{flex:0 0 auto;background:var(--nk-bg);padding:clamp(10px,2cqw,28px) clamp(12px,3.9cqw,42px) 0}
@@ -103,7 +103,7 @@ export const STANDARD_CARD_CSS=`
 .nk-std-stat svg{width:clamp(17px,2.7cqw,30px);height:auto;flex:none;color:var(--nk-green)}
 .nk-std-stat small{display:block;color:var(--nk-muted);font-size:clamp(9px,1.5cqw,15px);font-weight:700;line-height:1.2}
 .nk-std-stat strong{display:block;color:var(--nk-green);font-size:clamp(13px,2.3cqw,26px);line-height:1.3;overflow-wrap:anywhere}
-.nk-std-scroll{flex:1 1 auto;min-height:80px;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3cqw,32px) clamp(12px,3.9cqw,42px) 18px;scrollbar-gutter:stable}
+.nk-std-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:clamp(14px,3cqw,32px) clamp(12px,3.9cqw,42px) 18px;scrollbar-gutter:stable}
 .nk-std-cols{display:grid;grid-template-columns:minmax(0,41fr) minmax(0,55fr);gap:clamp(12px,3cqw,34px)}
 .nk-std-card h2{font-family:Inter,"Segoe UI",Arial,sans-serif!important;font-weight:500;font-size:clamp(20px,3.4cqw,27px);margin:0 0 12px}
 .nk-std-card ul,.nk-std-card ol{list-style:none;margin:0;padding:0}
@@ -114,14 +114,14 @@ export const STANDARD_CARD_CSS=`
 .nk-std-num{color:var(--nk-orange);font-weight:500;flex:none}
 .nk-std-source{border-top:1px solid var(--nk-line);padding:12px 0;color:var(--nk-muted);font-size:clamp(12px,1.7cqw,18px);overflow-wrap:anywhere}
 .nk-std-source a{color:var(--nk-green)}
-.nk-std-footer{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;flex:0 0 auto;background:var(--nk-bg);border-top:1px solid var(--nk-line);margin:0 clamp(12px,3.9cqw,42px);padding:7px 0;font-size:clamp(11px,1.7cqw,15px);color:var(--nk-muted)}
+.nk-std-footer{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;flex:0 0 auto;background:var(--nk-bg);border-top:1px solid var(--nk-line);margin:0 clamp(12px,3.9cqw,42px);padding:7px 0 max(5px,env(safe-area-inset-bottom,0px));font-size:clamp(11px,1.7cqw,15px);color:var(--nk-muted)}
 .nk-std-brand{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;color:var(--nk-green)}
 .nk-std-brand img{width:clamp(24px,3.7cqw,35px);height:auto}
 .nk-std-card[dir=rtl] .nk-std-heading,.nk-std-card[dir=rtl] .nk-std-cols{direction:rtl}
-@media(max-width:580px){.nk-std-card{width:100%;max-height:calc(100dvh - 60px)}.nk-std-fixed{padding-top:9px}.nk-std-food{height:clamp(120px,28dvh,245px)}.nk-std-cols{grid-template-columns:1fr;gap:20px}.nk-std-method{border-top:2px solid var(--nk-orange);padding-top:18px}.nk-std-card li{font-size:15px}.nk-std-card h2{font-size:23px}.nk-std-method li{margin-bottom:13px}.nk-std-stat{gap:4px}.nk-std-stat small{font-size:9px}.nk-std-stats{gap:5px}.nk-std-heading{gap:8px}.nk-std-stats svg{width:17px}.nk-std-scroll{min-height:64px}.nk-std-footer{padding:5px 0;gap:3px}.nk-std-brand{gap:5px}.nk-std-ingredients li{padding:5px 0}}
-@media(max-height:560px){.nk-std-food{height:clamp(70px,19dvh,125px)}.nk-std-heading{margin-bottom:6px}.nk-std-card h1{font-size:clamp(18px,3.2cqw,32px)}.nk-std-stats{padding:5px 0}.nk-std-fixed{padding-top:6px}.nk-std-scroll{min-height:75px}}
-@media print{.nk-std-card{max-height:none;overflow:visible}.nk-std-scroll{overflow:visible}.nk-std-food{height:auto;max-height:470px}}
-.nk-std-preview .nk-std-card{max-height:none;overflow:visible}.nk-std-preview .nk-std-scroll{overflow:visible}.nk-std-preview .nk-std-food{height:auto;aspect-ratio:2.05;max-height:none}
+@media(max-width:580px){.nk-std-card{width:100%;height:calc(100dvh - var(--nk-header-offset,60px))}.nk-std-fixed{padding-top:9px}.nk-std-food{height:clamp(120px,28dvh,245px)}.nk-std-cols{grid-template-columns:1fr;gap:20px}.nk-std-method{border-top:2px solid var(--nk-orange);padding-top:18px}.nk-std-card li{font-size:15px}.nk-std-card h2{font-size:23px}.nk-std-method li{margin-bottom:13px}.nk-std-stat{gap:4px}.nk-std-stat small{font-size:9px}.nk-std-stats{gap:5px}.nk-std-heading{gap:8px}.nk-std-stats svg{width:17px}.nk-std-scroll{min-height:0}.nk-std-footer{padding:4px 0 max(4px,env(safe-area-inset-bottom,0px));gap:2px}.nk-std-brand{gap:5px}.nk-std-ingredients li{padding:5px 0}}
+@media(max-height:560px){.nk-std-food{height:clamp(70px,19dvh,125px)}.nk-std-heading{margin-bottom:6px}.nk-std-card h1{font-size:clamp(18px,3.2cqw,32px)}.nk-std-stats{padding:5px 0}.nk-std-fixed{padding-top:6px}.nk-std-scroll{min-height:0}}
+@media print{.nk-std-card{height:auto;max-height:none;overflow:visible}.nk-std-scroll{overflow:visible}.nk-std-food{height:auto;max-height:470px}}
+.nk-std-preview .nk-std-card{height:auto;max-height:none;overflow:visible}.nk-std-preview .nk-std-scroll{overflow:visible}.nk-std-preview .nk-std-food{height:auto;aspect-ratio:2.05;max-height:none}
 `;
 export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,countryLabel}) {
  const l=CARD_LABELS[lang];if(!l)throw Error("Unsupported language");
