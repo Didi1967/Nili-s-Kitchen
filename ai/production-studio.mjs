@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {titleKey} from "./production-catalog.mjs";
-import {validateChatPackage} from "./production-chat-package.mjs";
+import {validateChatPackage,validateRecipeDraft} from "./production-chat-package.mjs";
 import {PARTNER_KINDS,partnerPrompt} from "./runway-client.mjs";
 const archivedKinds=["veo","veo-fast",...PARTNER_KINDS];
 import {validateMasterPrompt} from "./video-master-prompt.mjs";
@@ -119,6 +119,24 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   save();
  }
  async function duplicate(i){if(typeof checkDuplicate!=="function")throw Error("Catalog unavailable");const result=await checkDuplicate(i);if(result!==false)throw Error("Duplicate or unverified catalog");}
+ const editable=i=>!i.publication&&i.problem!=="Yayın sonucu kontrol edilmeli"&&["proposed","review","attention","gemini","recipe_review"].includes(i.state);
+ const chooseVideo=i=>editable(i)&&(i.state==="proposed"&&!i.videoCancelled||i.state==="recipe_review"&&i.videoCancelled);
+ const activeJob=i=>queue.list().find(j=>j.id===i.jobId&&["queued","submitting","submitted","running","uncertain"].includes(j.state));
+ function startVideo(i,kind,state,prompt){
+  const before=structuredClone(data);
+  let retired;
+  try{
+   if(i.videoCancelled){
+    if(activeJob(i))throw Error("Video already submitted");
+    const present=mediaStatus(i);
+    if(i.localVideo||present.video||present.cover){retired=videoMedia?.retire?.(i.id);if(!retired)throw Error("Video archive required");}
+    if(i.approvedAt||i.jobId||i.videoUrl||retired){i.previousAttempts??=[];i.previousAttempts.push({provider:i.videoProvider,jobId:i.jobId,day:i.submissionDay,videoUrl:i.videoUrl,archive:retired?.id,instagramPublishedAt:i.instagramPublishedAt});}
+    for(const k of ["jobId","videoUrl","submissionDay","localVideo","problem","partnerArchiveRecovery","reviewNotifiedAt","reviewNotificationAttemptAt","instagramPublishedAt","providerPrompt","videoCancelled"])delete i[k];
+   }
+   if(prompt)i.providerPrompt=prompt;
+   i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state=state;save();return structuredClone(i);
+  }catch(e){data=before;retired?.rollback();throw e;}
+ }
  return {
  list:()=>structuredClone(data),
  partnerConfigured,
@@ -126,7 +144,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  adminList:()=>{
   const jobs=new Map(queue.list().map(j=>[j.id,j])),now=clock().getTime();
   const view=structuredClone(data);
-  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);return [{...i,archiveAt:expires,mediaAvailable:available.video&&available.cover,reelsCaption:reelsCaption(i)}];})})).filter(b=>b.items.length);
+  view.batches=view.batches.map(b=>({...b,items:b.items.flatMap(i=>{const expires=archiveAt(i,b,jobs.get(i.jobId));if(expires&&Date.parse(expires)<=now)return [];const available=mediaStatus(i);delete i.previousDraft;return [{...i,archiveAt:expires,mediaAvailable:available.video&&available.cover,reelsCaption:reelsCaption(i)}];})})).filter(b=>b.items.length);
   // Superseded/replaced proposals remain server-side history, not active Admin data.
   delete view.supersededBatches;return view;
  },
@@ -276,7 +294,7 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   return {date:payload.date,items:prepared.map(i=>({id:i.id,photoReady:true}))};
  }),
  queuePreviews:date=>locked(async()=>{if(chatMode)throw Error("ChatGPT package required");const batch=data.batches.find(b=>b.date===date);if(!batch)throw Error("Batch not found");if(typeof generatePhoto!=="function"||typeof describeDishes!=="function")throw Error("Preview unavailable");queuePreviews(batch,true);return structuredClone(batch);}),
- approveDish:id=>locked(async()=>{const i=find(id);if(i.state!=="proposed"||i.videoCancelled)throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="seedance";i.state="approved";save();return structuredClone(i);}),
+ approveDish:id=>locked(async()=>{const i=find(id);if(!chooseVideo(i))throw Error("Not proposed");if((previewEnabled||chatMode)&&(!i.preview||!i.photoReady))throw Error("Preview required");if(chatMode&&(!i.chatPackage||!i.draft||!i.videoPrompt))throw Error("ChatGPT package required");if(chatMode&&strictVideoPrompt)validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});await duplicate(i);return startVideo(i,"seedance","approved");}),
  setVideoPrompts:payload=>locked(async()=>{
   if(payload?.version!==1||!/^\d{4}-\d{2}-\d{2}$/.test(payload.date)||!Array.isArray(payload.items)||payload.items.length!==9)throw Error("Invalid prompt correction package");
   const batch=data.batches.find(b=>b.date===payload.date);
@@ -294,31 +312,31 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
   return {updated:changes.length,skipped};
  }),
  setVideoPrompt:(id,prompt)=>locked(async()=>{
-  const i=find(id);if(!["proposed","review","attention","gemini"].includes(i.state)||i.publication)throw Error("Cannot change prompt");
+  const i=find(id);if(!editable(i))throw Error("Cannot change prompt");
   validateMasterPrompt(prompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});i.videoPrompt=prompt;save();return structuredClone(i);
  }),
  attachRunwayFrame:(id,bytes)=>locked(async()=>{
-  const i=find(id);if(i.state!=="proposed"||i.approvedAt||i.videoCancelled||!saveFrame)throw Error("Not proposed");
+  const i=find(id);if(!chooseVideo(i)||!saveFrame)throw Error("Not proposed");
   await saveFrame(id,bytes);i.runwayFrameReady=true;save();return structuredClone(i);
  }),
  approvePartner:(id,kind,action)=>locked(async()=>{
   if(!PARTNER_KINDS.includes(kind)||!partnerConfigured(kind))throw Error("Partner not configured");
-  const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
+  const i=find(id);if(!chatMode||!chooseVideo(i)||!i.draft||!i.photoReady||!i.chatPackage)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
   if(kind==="runway"&&(!framePath||!i.runwayFrameReady||!fs.existsSync(framePath(id))))throw Error("Runway frame required");
   const prompt=partnerPrompt(i,kind,action);await duplicate(i);
-  i.providerPrompt=prompt;i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
+  return startVideo(i,kind,"approved",prompt);
  }),
  approveVeo:(id,kind="veo")=>locked(async()=>{
   if(!veoNewAllowed||!["veo","veo-fast"].includes(kind)||!veoConfigured(kind))throw Error("Veo not configured");
-  const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
+  const i=find(id);if(!chatMode||!chooseVideo(i)||!i.draft||!i.photoReady||!i.chatPackage)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});await duplicate(i);
-  i.approvedAt=clock().toISOString();i.videoProvider=kind;i.state="approved";save();return structuredClone(i);
+  return startVideo(i,kind,"approved");
  }),
  approveGemini:id=>locked(async()=>{
-  const i=find(id);if(!chatMode||i.state!=="proposed"||!i.draft||!i.photoReady||!i.chatPackage||i.videoCancelled)throw Error("Not proposed");
+  const i=find(id);if(!chatMode||!chooseVideo(i)||!i.draft||!i.photoReady||!i.chatPackage)throw Error("Not proposed");
   validateMasterPrompt(i.videoPrompt,{photoRequired:true,shootingV3:i.kitchenStandard===3});
-  await duplicate(i);i.approvedAt=clock().toISOString();i.videoProvider="gemini";i.state="gemini";save();return structuredClone(i);
+  await duplicate(i);return startVideo(i,"gemini","gemini");
  }),
  attachVideo:(id,bytes)=>locked(async()=>{
   const i=find(id),final=["published","video_approved"].includes(i.state);
@@ -340,12 +358,23 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  }),
  localVideoFile:(id,cover=false)=>{const i=find(id);if(!videoMedia||!i.localVideo||i.videoCancelled||i.state==="rejected"||!mediaStatus(i)[cover?"cover":"video"])throw Error("Video unavailable");return cover?videoMedia.coverPath(id):videoMedia.videoPath(id);},
  cancelPart:(id,part)=>locked(async()=>{
-  const i=find(id);if(!["proposed","approved","attention","review","gemini","video","recipe_review"].includes(i.state)||i.publication||!["recipe","video","all"].includes(part))throw Error("Cannot cancel");
-  if(part==="recipe"){if(i.videoCancelled)throw Error("Cannot cancel both separately");i.recipeCancelled=true;save();return structuredClone(i);}
-  if(i.state==="video"){const j=queue.list().find(x=>x.id===i.jobId);if(j?.state==="queued")queue.cancel(i.jobId);else if(j&&["submitted","running","submitting","uncertain"].includes(j.state))throw Error("Video already submitted");}
+  const i=find(id);if(!["proposed","approved","attention","review","gemini","video","recipe_review"].includes(i.state)||i.publication||i.problem==="Yayın sonucu kontrol edilmeli"||!["recipe","photo","video","all"].includes(part))throw Error("Cannot cancel");
+  if(part==="recipe"){i.recipeCancelled=true;save();return structuredClone(i);}
+  if(part==="photo"){
+   if(!chatMode||!editable(i)||activeJob(i)||!i.photoReady)throw Error("Cannot cancel");
+   i.photoReady=false;i.photoCancelled=true;i.previewState="awaiting_upload";save();return structuredClone(i);
+  }
+  const j=activeJob(i);if(j?.state==="queued")queue.cancel(i.jobId);else if(j)throw Error("Video already submitted");
   i.videoCancelled=true;
-  if(part==="all"||i.recipeCancelled){i.recipeCancelled=true;markCompleted(i,"rejected");}else{i.state="recipe_review";}
+  if(part==="all"){i.recipeCancelled=true;markCompleted(i,"rejected");}else{i.state="recipe_review";}
   save();return structuredClone(i);
+ }),
+ restoreRecipe:(id,raw)=>locked(async()=>{
+  const i=find(id);if(!chatMode||!i.chatPackage||!editable(i)||!i.recipeCancelled||activeJob(i))throw Error("Recipe editing unavailable");
+  const draft=validateRecipeDraft(i,raw);
+  if(draft["Tür"]!==i.draft?.["Tür"])throw Error("Invalid ChatGPT package recipe");
+  const before=structuredClone(data);
+  try{i.previousDraft=i.draft;i.draft=draft;i.recipeCancelled=false;i.preview={description:draft["Türkçe Açıklama"].slice(0,1000),ingredients:draft["Malzemeler"].slice(0,1000),regionalNote:draft["Kültür/Köken"].slice(0,1000)};save();return structuredClone(i);}catch(e){data=before;throw e;}
  }),
  retryVideo:id=>locked(async()=>{
   const i=find(id);if(!["review","attention"].includes(i.state)||i.publication||i.videoCancelled||i.videoProvider==="gemini"||!i.approvedAt)throw Error("Cannot retry video");
@@ -376,8 +405,14 @@ export function createProductionStudio({file,queue,recipeClient,selectDishes,mak
  if(i.state==="video"){let j=queue.list().find(j=>j.id===i.jobId);if(!j){i.state="attention";save();continue;}try{if(j.state==="queued"){i.submissionDay=day();save();j=await queue.submit(j.id);if(j.problem==="VIDEO_PREFLIGHT_FAILED"){delete i.submissionDay;save();}}else if(["submitted","running"].includes(j.state))j=await queue.refresh(j.id);}catch{continue;}if(j.state==="succeeded"&&archivedKinds.includes(i.videoProvider)&&j.archived&&mediaStatus(i).video&&mediaStatus(i).cover){i.localVideo=true;i.state="review";save();}else if(j.state==="succeeded"&&typeof j.videoUrl==="string"&&j.videoUrl.startsWith("https://")){i.videoUrl=j.videoUrl;i.state="review";save();}else if(["failed","uncertain","cancelled","succeeded"].includes(j.state)){i.state="attention";if(j.problem==="PARTNER_ARCHIVE_FAILED"){i.problem="Video üretildi, otomatik arşivlenemedi. Runway hesabından MP4 indirip yükleyin; tekrar ücretli üretim başlatmayın.";i.partnerArchiveRecovery=true;}else if(archivedKinds.includes(i.videoProvider))i.problem=j.problem==="VEO_ARCHIVE_FAILED"?"Video arşivlenemedi veya format geçersiz":"Video üretimi tamamlanamadı; tekrar başlatmadan önce kontrol edin";save();}}
  }await previewTick();}),
  photoFile:id=>{const i=find(id);if(!i.photoReady||!photoPath)throw Error("Photo unavailable");return photoPath(id);},
- attachPhoto:(id,buffer)=>locked(async()=>{const i=find(id);if(!["review","proposed"].includes(i.state)||i.photoReady||!savePhoto)throw Error("Photo upload not available");await savePhoto(id,buffer);i.photoReady=true;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}),
- approveVideo:id=>locked(async()=>{const i=find(id);if(!["review","recipe_review"].includes(i.state))throw Error("Video not ready");if(i.recipeCancelled){if(i.state!=="review")throw Error("Video not ready");await archiveForApproval(i);markCompleted(i,"video_approved");save();return structuredClone(i);}if(!i.draft)throw Error("Recipe draft required");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);await archiveForApproval(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));markCompleted(i,"published");save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
+ attachPhoto:(id,buffer)=>locked(async()=>{
+  const i=find(id);if(!editable(i)||activeJob(i)||i.photoReady||!savePhoto)throw Error("Photo upload not available");
+  const before=structuredClone(data),filename=photoPath?.(id);let backup;
+  if(filename&&fs.existsSync(filename)){if(!i.photoCancelled)throw Error("Photo upload not available");backup=filename+".previous-"+randomUUID();fs.renameSync(filename,backup);}
+  try{await savePhoto(id,buffer);i.photoReady=true;delete i.photoCancelled;if(i.preview)i.previewState="ready";delete i.previewFailureCode;if(i.problem?.startsWith("Fotoğraf/önizleme kuyruğu"))delete i.problem;save();return structuredClone(i);}
+  catch(e){data=before;if(backup){fs.rmSync(filename,{force:true});fs.renameSync(backup,filename);}throw e;}
+ }),
+ approveVideo:id=>locked(async()=>{const i=find(id);if(!["review","recipe_review"].includes(i.state))throw Error("Video not ready");if(i.recipeCancelled){if(i.state!=="review"||i.videoCancelled)throw Error("Video not ready");await archiveForApproval(i);markCompleted(i,"video_approved");save();return structuredClone(i);}if(!i.draft)throw Error("Recipe draft required");if(photoPath&&!i.photoReady)throw Error("Recipe photo required");await duplicate(i);await archiveForApproval(i);i.state="publishing";save();try{if(typeof publish!=="function")throw Error("Publisher unavailable");i.publication=await publish(structuredClone(i));markCompleted(i,"published");save();}catch{i.state="attention";i.problem="Yayın sonucu kontrol edilmeli";save();throw Error("Publication needs reconciliation");}return structuredClone(i);})
  };
 }
 
