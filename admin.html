@@ -1715,12 +1715,12 @@ async function openRecipeCardLanguages(id) {
     const dynamicCount=(data.cards||[]).filter(card=>card.standardActive).length;
     if(rowCountButton) rowCountButton.textContent = `Kartlar ${approvedCount}/10 · Yeni ${dynamicCount}/10`;
     modal.innerHTML = `<section style="max-width:1180px;margin:auto;padding:22px;border-radius:24px;background:#fffaf3">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px">
-        <div><h2 style="margin:0">${adminEscape(data.title || id)}</h2><small>${adminEscape(id)} · Yeni standart ${dynamicCount}/10</small></div>
-        <div class="approved-row-actions">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;min-width:0">
+        <div style="flex:1 1 100%;min-width:0;overflow-wrap:anywhere"><h2 style="margin:0;font-size:clamp(20px,4vw,32px)">${adminEscape(data.title || id)}</h2><small>${adminEscape(id)} · Yeni standart ${dynamicCount}/10</small></div>
+        <div class="approved-row-actions" style="display:flex;flex-wrap:wrap;min-width:0;max-width:100%;white-space:normal">
           <button type="button" onclick="setRecipeLanguageModalSelection(true)">Tümünü seç</button>
           <button type="button" onclick="setRecipeLanguageModalSelection(false)">Seçimi temizle</button>
-          <button class="primary" type="button" onclick='generateSelectedRecipeCardLanguages(${JSON.stringify(id)})'>Seçili dilleri üret</button>
+          <button class="primary" type="button" onclick='generateSelectedRecipeCardLanguages(${JSON.stringify(id)})'>Seçili dilleri üret (eski kart)</button>
           <button class="danger" type="button" onclick='deleteAllRecipeCards(${JSON.stringify(id)})'>Bu tarifin tüm kartlarını sil</button>
           <button type="button" onclick="document.getElementById('recipeCardLanguagesModal')?.remove()">Kapat</button>
         </div>
@@ -1759,12 +1759,30 @@ async function previewDynamicStandardCard(id,lang){
     const data=await response.json();if(!response.ok||!data.success)throw Error(data.error||"Önizleme hazırlanamadı");
     if(!modal.isConnected)return;
     const box=modal.querySelector("section");
-    box.innerHTML='<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><strong>Yeni standart · '+adminEscape(lang.toUpperCase())+'</strong><div><button class="primary" id="nkStdApprove" type="button">Bu dilde etkinleştir</button> <button id="nkStdClose" type="button">Kapat</button></div></div>';
-    const frame=document.createElement("iframe");frame.title="Yeni standart kart önizlemesi";frame.setAttribute("sandbox","");frame.style.cssText="display:block;width:100%;height:76vh;border:0;background:#fffaf3;margin-top:10px";
+    box.innerHTML='<div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><strong>Yeni standart · '+adminEscape(lang.toUpperCase())+'</strong><div><button class="primary" id="nkStdApprove" type="button" disabled>Bu dilde etkinleştir</button> <button id="nkStdClose" type="button">Kapat</button></div></div><p id="nkStdMediaStatus" role="status" style="margin:8px 0 0;font-size:13px">Görseller denetleniyor…</p>';
+    const frame=document.createElement("iframe");frame.title="Yeni standart kart önizlemesi";frame.setAttribute("sandbox","allow-same-origin");frame.style.cssText="display:block;width:100%;height:76vh;border:0;background:#fffaf3;margin-top:10px";
     frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3;--nk-header-offset:0px">'+data.html;
+    const button=box.querySelector("#nkStdApprove");
+    const mediaStatus=box.querySelector("#nkStdMediaStatus");
+    // Keep scripts/forms/navigation disabled by sandbox. Same-origin treatment permits
+    // same-site media to load without relaxing the API security headers.
+    frame.addEventListener("load",()=>{
+      try {
+        const doc=frame.contentDocument;
+        if(!doc?.querySelector(".nk-std-card"))return;
+        const required=[doc.querySelector(".nk-std-logo"),doc.querySelector(".nk-std-food"),doc.querySelector(".nk-std-brand img")];
+        const flag=doc.querySelector(".nk-std-country img");
+        if(flag)required.push(flag);
+        const ready=required.every(img=>img?.complete&&img.naturalWidth>0);
+        button.disabled=!ready;
+        mediaStatus.textContent=ready?"Görseller hazır.":"Logo, yemek fotoğrafı veya bayrak yüklenemedi. Bu kartı etkinleştirmeden yeniden deneyin.";
+      } catch {
+        button.disabled=true;
+        mediaStatus.textContent="Görseller doğrulanamadı. Kart etkinleştirilmedi.";
+      }
+    });
     box.appendChild(frame);
     box.querySelector("#nkStdClose").onclick=()=>modal.remove();
-    const button=box.querySelector("#nkStdApprove");
     button.onclick=async()=>{button.disabled=true;try{
       const approval=await adminFetch(`${API_BASE}/admin/recipe-card/${encodeURIComponent(id)}/${encodeURIComponent(lang)}/standard-approve`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token:data.token})});
       const result=await approval.json();if(!approval.ok||!result.success)throw Error(result.error||"Etkinleştirme başarısız");
