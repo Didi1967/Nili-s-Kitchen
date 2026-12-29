@@ -148,3 +148,18 @@
 
 
 - 2026-12-29 provider cost candidate: Gen-4 Turbo 720x1280 8s ($0.05/s, $0.40), final dish-only 6–8s; legacy generated 10s prompts normalized only on new submission. Admin displays approximate USD per second and per video for Seedance (official BytePlus ModelArk 720p without input video $3.50/M tokens; 24fps estimate $0.0756/s or $0.6048/8s, user observed $0.61; UI $0.60–0.61), Omni ($0.07/s plus two reference images = $0.58), Runway, and manual Gemini (no separate API charge, subscription limits). 60 mocked/local tests and 5 inline scripts checked. Guarded deployment requires idle production and exact live hashes, preserves credentials, backs up and rolls back on health failure. No paid calls or live rollout.
+
+- 2026-12-29: cost deployment confirmed APPLY OK, HTTP 200 and configuration preserved by user. V3 candidate for new prompts: bright light-toned working kitchen, true frontal camera, action in first frame, physical ingredient introductions, 7–8s dish-only shot. New Chat package kitchenStandard:3, V1/V2 accepted unchanged. New partner prompts also V3; previously approved stored prompts/archives unchanged. 62 automated tests and 5 Admin script syntax checks passed. No production or generation triggered.
+- V3 limits verified: Omni hard max 4,000, Runway 1,000, master 4,500–4,999 project rule. Admin displays exact complete provider prompt length, calculates available action characters from the actual title/country/template, disables paid submit when over cap, and uses the same server prompt template (boundary/parity test). User supplies explicit cooking actions instead of carrying contradictory old timeline. No real paid test.
+
+## 2026-12-29 — Admin recovery candidate (not deployed)
+- Video-only cancellation keeps recipe, immediately reopens provider choice without automatically submitting a paid job. Explicit new approval archives prior MP4/cover and records previous attempts; active provider submissions cannot be cancelled.
+- Photo-only cancellation reopens local upload; prior photo bytes preserved on replacement, failed replacement restores prior bytes. No OpenAI API.
+- Recipe cancellation reopens editable fields with validated 43-column/social schema; keeps original dish/country/type and video; restores draft without generating or publishing. Explicit full cancellation remains terminal.
+- Gemini manual steps visible together. Recent 24-hour completed meals collapsed by default; archived videos fetched when opened.
+- 66/66 automated tests passed; inline Admin JavaScript syntax and guarded installer Python syntax passed. PR against preceding release branch; deployment and actual browser/provider acceptance require user approval and verification.
+
+## 2026-12-29 — Admin simplified provider choice (candidate, not deployed)
+- Primary UI shows provider, estimated cost and production button. Provider-specific prompt defaults are prepared in the Chat package or extracted from existing English timeline; technical controls remain collapsed. Explicit paid confirmation preserved.
+- Optional runwayFrameFile and providerActions are item metadata, not changes to the 43-column recipe schema. Bridge imports selected opening frames with photos atomically, validates checksums and rolls back failed assets. Older packets remain compatible. Runway requires an authentic opening frame; old packets without it show a single file picker. Gemini Plus stays manual.
+- 69 automated tests and inline Admin syntax passed. Live UI and actual providers not exercised; no paid production.

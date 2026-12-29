@@ -60,10 +60,12 @@ export function createProductionBridge({studio,repo,token,conversationUrl,enable
    let total=0;
    const photos=new Map();
    for(const item of items){
-    const photo=entries.get("photos/"+item.photoFile);
+    for(const name of [item.photoFile,...(item.runwayFrameFile?[item.runwayFrameFile]:[])]){
+    const photo=entries.get("photos/"+name);
     if(!Number.isSafeInteger(photo?.size)||photo.size<1||photo.size>MAX_PHOTO||total+photo.size>MAX_TOTAL)fail("BRIDGE_PHOTO_LIMIT");
     const bytes=await blob(photo,MAX_PHOTO);total+=bytes.length;
-    photos.set(item.photoFile,bytes);state={state:"receiving",received:photos.size,total:items.length};
+    photos.set(name,bytes);}
+    state={state:"receiving",received:items.filter(i=>photos.has(i.photoFile)&&(!i.runwayFrameFile||photos.has(i.runwayFrameFile))).length,total:items.length};
    }
    try{await studio.importBridgePackage({payload,photos,commit});}
    catch(error){

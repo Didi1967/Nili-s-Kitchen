@@ -710,6 +710,29 @@ async function ensureWorldRecipeDetailLanguage(recipe){
 async function openRecipe(index){
   let recipe=recipes[index],t=copy[lang];if(!recipe)return;
   activeWorldRecipeId=recipe.id;
+  if(recipe.source==="nili_creator"){
+    const requestedLang=String(lang||"en").toLowerCase(),requestedId=recipe.id;
+    try{
+      const response=await fetch(`${API_BASE}/public-standard-card/${encodeURIComponent(recipe.sourceId||recipe.id)}?lang=${encodeURIComponent(requestedLang)}`,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+      if(response.ok){
+        const payload=await response.json();
+        if(payload.success&&payload.version==="standard-dynamic-v1"&&typeof payload.html==="string"){
+          if(String(activeWorldRecipeId)!==String(requestedId)||String(lang||"en").toLowerCase()!==requestedLang)return;
+          const nav=resultActionCopy[lang]||resultActionCopy.en;
+          const backLabel=String(nav.previous||"Back").replace(/[←→]/g,"").trim();
+          const pageBody=$("recipeFullPageBody");
+          pageBody.innerHTML='<nav class="recipe-card-viewer-nav" aria-label="Recipe navigation"><button type="button" onclick="closeModal()">← '+esc(backLabel)+'</button><button type="button" onclick="closeWorldRecipeToHome()">'+esc(nav.home||t.home||"Home")+' ⌂</button></nav>'+payload.html;
+          $("recipeFullPage").setAttribute("aria-hidden","false");
+          document.body.classList.add("recipe-full-page-open");
+          history.replaceState(null,"",`${location.pathname}?lang=${lang}#recipe-${encodeURIComponent(recipe.id||index)}`);
+          fetch(`${API_BASE}/creator-recipe-click/${encodeURIComponent(recipe.sourceId||recipe.id)}`,{method:"POST"}).catch(()=>{});
+          window.attachPublishedProductionVideo?.(pageBody,recipe,API_BASE,lang);
+          window.scrollTo({top:0,behavior:"instant"});return;
+        }
+      }
+    }catch(error){console.warn("WORLD STANDARD CARD FALLBACK",error);}
+    if(String(activeWorldRecipeId)!==String(requestedId)||String(lang||"en").toLowerCase()!==requestedLang)return;
+  }
   try{
     if(
       recipe?._localizedLang!==String(lang || "en").toLowerCase() ||
