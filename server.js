@@ -1,4 +1,5 @@
 import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
+import {mountStandardCardPilotReview} from "./standard-card-pilot-review.mjs";
 import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
 // NK_CARD_TRANSLATION_FIX_1
@@ -5958,6 +5959,9 @@ mountStandardCardRoutes(app,{
   provider:()=>String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase(),
   enabled:()=>process.env.NILI_STANDARD_CARDS_DISABLED!=="1"
 });
+mountStandardCardPilotReview(app,{requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
+  readRecipes:readApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,resolvePhoto:standardCardPhoto,
+  resolveFlag:standardCardOrigin,assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com"});
 
 if (process.env.NILI_AI_ENABLED === "true") {
   const videoProvider = createModelArk({apiKey:process.env.MODELARK_API_KEY,model:process.env.MODELARK_VIDEO_MODEL});

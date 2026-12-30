@@ -1014,6 +1014,7 @@ body {
       </div>
       <div class="admin-table-card" style="margin-top:18px">
         <h2>Recipe card üretimi ve onay kuyruğu</h2>
+        <button class="primary" type="button" onclick="openStandardCardPilotReview()">100 pilot kartı incele</button>
         <p class="admin-status-line">Otomatik kart üretimi kapalıdır. Tarif onayı ve Excel aktarımı kart üretmez. Üretimi bu panelden başlatın.</p>
         <p class="admin-status-line">Yeni kartlar onaylanana kadar mevcut yemek görseli değişmez. Toplu üretim sunucuda arka planda sırayla çalışır.</p>
         <div style="display:grid;gap:10px;margin:14px 0;padding:12px;border:1px solid #eadcc7;border-radius:16px;background:#fff">
@@ -1745,6 +1746,37 @@ async function openRecipeCardLanguages(id) {
   } catch(error) {
     modal.innerHTML = `<div style="max-width:700px;margin:auto;padding:22px;border-radius:24px;background:#fffaf3">${adminEscape(error.message)}</div>`;
   }
+}
+
+async function openStandardCardPilotReview(){
+ const existing=document.getElementById("nkPilotReview");if(existing)existing.remove();
+ const modal=document.createElement("div");modal.id="nkPilotReview";
+ modal.style.cssText="position:fixed;inset:0;z-index:12500;background:#172033aa;padding:8px;overflow:auto";
+ modal.innerHTML='<section style="max-width:1050px;margin:auto;background:#fffaf3;border-radius:16px;padding:12px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><strong>Pilot tarif kartları</strong><button type="button" data-close>Kapat</button></div><div data-content><p>100 kart yükleniyor…</p></div></section>';
+ modal.querySelector("[data-close]").onclick=()=>modal.remove();document.body.appendChild(modal);
+ const content=modal.querySelector("[data-content]");
+ try{
+  const response=await adminFetch(API_BASE+"/admin/standard-card-pilot");const data=await response.json();
+  if(!response.ok||!data.success)throw Error(data.error||"Pilot yüklenemedi");
+  if(!modal.isConnected)return;
+  const labels={tr:"Türkçe",en:"İngilizce",de:"Almanca",fr:"Fransızca",es:"İspanyolca",pt:"Portekizce",ru:"Rusça",ar:"Arapça",ja:"Japonca",zh:"Çince"};
+  content.innerHTML='<p style="margin:8px 0;font-size:13px">'+data.count+' kart · Sadece inceleme, üretim veya onay yok.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px"><label>Yemek<select data-dish style="display:block;width:100%"></select></label><label>Dil<select data-lang style="display:block;width:100%"></select></label></div><p data-state role="status" style="margin:8px 0;font-size:13px"></p><iframe title="Pilot tarif kartı" sandbox="allow-same-origin" style="display:block;width:100%;height:74vh;border:0;background:#fffaf3"></iframe>';
+  const dish=content.querySelector("[data-dish]"),lang=content.querySelector("[data-lang]"),state=content.querySelector("[data-state]"),frame=content.querySelector("iframe");
+  for(const r of data.recipes){const option=document.createElement("option");option.value=r.id;option.textContent=r.title;dish.appendChild(option);}
+  let serial=0;
+  const show=async()=>{
+   const seq=++serial,id=dish.value,l=lang.value;state.textContent="Kart yükleniyor…";frame.srcdoc="";
+   try{
+    const reply=await adminFetch(API_BASE+"/admin/standard-card-pilot/"+encodeURIComponent(id)+"/"+encodeURIComponent(l));const result=await reply.json();
+    if(!reply.ok||!result.success)throw Error(result.error||"Kart açılamadı");
+    if(seq!==serial||!modal.isConnected)return;
+    frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3;--nk-header-offset:0px">'+result.html;
+    state.textContent="İncelemeye hazır.";
+   }catch(e){if(seq===serial&&modal.isConnected)state.textContent=e.message;}
+  };
+  const languages=()=>{const previous=lang.value;lang.replaceChildren();const recipe=data.recipes.find(r=>r.id===dish.value);for(const l of recipe?.languages||[]){const option=document.createElement("option");option.value=l;option.textContent=labels[l]||l.toUpperCase();lang.appendChild(option);}if([...lang.options].some(o=>o.value===previous))lang.value=previous;else if([...lang.options].some(o=>o.value==="tr"))lang.value="tr";show();};
+  dish.onchange=languages;lang.onchange=show;languages();
+ }catch(e){if(modal.isConnected)content.textContent=e.message;}
 }
 
 async function previewDynamicStandardCard(id,lang){
