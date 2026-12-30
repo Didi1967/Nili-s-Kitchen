@@ -5,10 +5,40 @@ function sourceIngredientTexts(value) {
     .filter(Boolean);
 }
 
+// Parse numbered instructions at whole-number boundaries. Respect numbered
+// lines first; only infer inline numbering in monotonically increasing order.
+// This avoids treating the "0." inside "10." as a second step.
+export function splitInstructionText(value) {
+  const lines = String(value ?? "").replace(/\\n/g,"\n").split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  const head = /^(\d{1,3})[.)]\s+/;
+  const numbered = lines.map(line=>line.match(head));
+  const out=[];
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i],first=numbered[i];
+    if(!first){out.push(line);continue;}
+    let point=first[0].length,expected=Number(first[1])+1;
+    const next=numbered.slice(i+1).find(Boolean);
+    const upper=next?Number(next[1]):Infinity;
+    const candidates=[...line.matchAll(/(?<!\S)(\d{1,3})[.)]\s+/g)];
+    while(expected<upper){
+      const matches=candidates.filter(c=>c.index>=point&&Number(c[1])===expected);
+      if(!matches.length)break;
+      // A marker directly following a sentence boundary is less ambiguous
+      // than a numeral embedded in the preceding text.
+      const marker=matches.find(c=>/[.!?;。！？]\s*$/.test(line.slice(point,c.index)))||matches[0];
+      const body=line.slice(point,marker.index).trim();
+      if(!body)break;
+      out.push(body);
+      point=marker.index+marker[0].length;expected++;
+    }
+    const last=line.slice(point).trim();if(last)out.push(last);
+  }
+  return out;
+}
+
 function sourceStepTexts(value) {
   const raw = value.adminInstructionsTr || value.instructions || "";
-  return String(raw).replace(/\\n/g, "\n").split(/\r?\n|(?=\s*\d{1,2}[.)]\s+)/)
-    .map(item => item.replace(/^\s*\d{1,2}[.)]\s*/, "").trim()).filter(Boolean);
+  return Array.isArray(raw) ? raw.map(item=>String(item?.step || item || '').trim()).filter(Boolean) : splitInstructionText(raw);
 }
 
 export function validateCardLocalization({ source, localizedRecipe, targetLang, localizedIngredients, localizedSteps }) {
@@ -158,9 +188,7 @@ export function recipeSteps(recipe) {
   if(structured.length) return structured;
   const steps=(Array.isArray(recipe.steps) ? recipe.steps : []).map(step=>String(step.step || step || '').trim()).filter(Boolean);
   if(steps.length) return steps;
-  return String(recipe.instructions || recipe.adminInstructionsTr || '').replace(/\\n/g,'\n')
-    .split(/\r?\n|(?=\s*\d{1,2}[.)]\s+)/)
-    .map(step=>step.replace(/^\s*\d{1,2}[.)]\s*/,'').trim()).filter(Boolean);
+  return splitInstructionText(recipe.instructions || recipe.adminInstructionsTr || '');
 }
 
 export function cachedTranslationValid(source,cached,lang) {
@@ -168,6 +196,10 @@ export function cachedTranslationValid(source,cached,lang) {
   const ingredientArray=[cached.extendedIngredients,cached.usedIngredients,cached.ingredients].find(items=>Array.isArray(items) && items.length) || [];
   // Match the renderer's actual consumption: structured instructions, then text.
   const steps=recipeSteps({...cached,steps:undefined});
+  // Discard only caches with the proven numbering artifact and a changed count.
+  // Other legacy localization behavior is unchanged.
+  const sourceSteps=sourceStepTexts(source);
+  if(sourceSteps.length&&steps.length!==sourceSteps.length&&steps.some(step=>/^\p{N}+$/u.test(step))&&!sourceSteps.some(step=>/^\p{N}+$/u.test(step)))return false;
   return translationIssues(source,{
     title:cached.title,
     ingredients:ingredientArray.map(item=>String(item?.original || item?.name || item || '').trim()).filter(Boolean),

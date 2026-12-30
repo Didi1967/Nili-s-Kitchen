@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from "node:crypto";
+import {splitInstructionText} from "./card-localization-validation.mjs";
 
 export const STANDARD_CARD_VERSION = "standard-dynamic-v1";
 export const CARD_LABELS = Object.freeze({
@@ -22,7 +23,7 @@ export function sourceText(raw) {
  const title=clean(raw.adminTitleTr||raw.title);
  const ingredients=textLines(raw.adminIngredientsTr||raw.ingredients);
  const rawSteps=raw.adminInstructionsTr||raw.instructions||raw.steps;
- const steps=(Array.isArray(rawSteps)?textLines(rawSteps):clean(rawSteps).replace(/\\n/g,"\n").split(/\r?\n|(?=\s*\d{1,3}[.)]\s+)/)).map(x=>x.replace(/^\s*\d{1,3}[.)]\s*/,"").trim()).filter(Boolean);
+ const steps=Array.isArray(rawSteps)?textLines(rawSteps).map(x=>x.replace(/^\s*\d{1,3}[.)]\s*/,"").trim()).filter(Boolean):splitInstructionText(rawSteps);
  return {title,ingredients,steps};
 }
 export function translatedText(localized,recipeSteps) {
