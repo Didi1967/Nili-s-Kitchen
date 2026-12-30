@@ -69,14 +69,40 @@ function displayDuration(value,labels) {
 function servings(value,labels) {
  const m=clean(value).match(/^\s*(\d+(?:\s*[-–]\s*\d+)?)(?:\s|$)/);return m?m[1]+" "+labels[11]:"";
 }
-function splitIngredient(v) {
- // Only style a leading amount; never change or discard any of the original wording.
- const m=v.match(/^(\d+(?:[.,]\d+)?(?:\s*[\/–-]\s*\d+(?:[.,]\d+)?)?[¼½¾]?|[¼½¾])(?:\s+|(?=[\p{L}]))/u);
- if(!m)return ["",v];
- const after=v.slice(m[0].length);const unit=after.match(/^(g|kg|mg|ml|cl|l|oz|lb|tsp|tbsp|cup(?:s)?|yk|çk|diş|adet|dal|şerit|г|кг|мл|л|克|毫升|個|枚|本|大さじ|小さじ)(?=\s|$)/iu);
- let end=m[0].length+(unit?unit[0].length:0);
- if(unit&&after.slice(unit[0].length).trim()==="")return ["",v];
- return [v.slice(0,end).trim(),v.slice(end).trim()];
+// Display-only parsing: preserve the original text, digits, units and fractions.
+const amountDigit=String.raw`\p{Nd}+(?:[.,٫٬]\p{Nd}+)?`;
+const amountFraction=String.raw`(?:\p{Nd}+\s*[/⁄]\s*\p{Nd}+|[¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])`;
+const amountAtom=String.raw`(?:${amountDigit}\s+${amountFraction}|${amountDigit}[¼½¾⅓⅔⅛⅜⅝⅞]|${amountFraction}|${amountDigit})`;
+const amountNumber=String.raw`(?:${amountAtom}(?:\s*[-–—]\s*${amountAtom})?)`;
+const amountUnit=String.raw`(?:kg|mg|g|ml|cl|dl|l|oz|lbs?|tsp|tbsp|cups?|tablespoons?|teaspoons?|cloves?|pieces?|lit(?:er|re)s?|grams?|kilograms?|yemek\s+kaşığı|tatlı\s+kaşığı|çay\s+kaşığı|su\s+bardağı|yk|çk|diş|adet|dal|şerit|г|кг|мг|мл|л|ст\.\s*л\.|ч\.\s*л\.|غرام|جرام|كغ|ملغ|مل|غ|جم|لتر|كوب|أكواب|ملعقة\s+(?:كبيرة|صغيرة)|c\.\s*à\s*(?:soupe|café)|cucharadas?|cucharaditas?|colher(?:es)?\s+de\s+(?:sopa|chá)|xícaras?|tasses?|cuillères?\s+à\s+(?:soupe|café)|EL|TL)`;
+const eastUnit=String.raw`(?:千克|公斤|毫克|毫升|公升|克|升|杯|茶匙|汤匙|个|片|根|颗|個|枚|本|粒|袋|合|カップ|大さじ|小さじ|グラム|キログラム)`;
+const leadingKnown=new RegExp(String.raw`^(${amountNumber}\s*(?:${eastUnit}|${amountUnit}(?=\s|$|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana})))\s*(.+)$`,"iu");
+const leadingNumber=new RegExp(String.raw`^(${amountNumber})\s+(.+)$`,"u");
+const amountOnly=new RegExp(String.raw`^${amountNumber}(?:\s*(?:${eastUnit}|${amountUnit}))?$`,"iu");
+const trailingKnown=new RegExp(String.raw`^(.+?)\s*(${amountNumber}\s*(?:${eastUnit}|${amountUnit}))$`,"iu");
+const japaneseMeasure=String.raw`(?:大さじ|小さじ)\s*${amountNumber}`;
+const japaneseMeasureOnly=new RegExp("^"+japaneseMeasure+"$","u");
+const japaneseLeading=new RegExp("^("+japaneseMeasure+")\\s*(.+)$","u");
+const japaneseTrailing=new RegExp("^(.+?)\\s*("+japaneseMeasure+")$","u");
+function splitIngredient(v,lang) {
+ // Prefer explicitly recognized amounts. Unrecognized rows remain intact.
+ const text=clean(v);
+ if(text.length>512||amountOnly.test(text)||(lang==="ja"&&japaneseMeasureOnly.test(text)))return ["",text];
+ if(lang==="ja"){
+  const before=text.match(japaneseLeading),after=text.match(japaneseTrailing);
+  if(before)return [before[1].trim(),before[2].trim()];
+  if(after)return [after[2].trim(),after[1].trim()];
+ }
+ const leading=text.match(leadingKnown);
+ if(leading&&leading[2].trim())return [leading[1].trim(),leading[2].trim()];
+ // Japanese/Chinese translations often put the quantity after the ingredient.
+ if(lang==="ja"||lang==="zh"){
+  const trailing=text.match(trailingKnown);
+  if(trailing&&/\p{L}/u.test(trailing[1]))return [trailing[2].trim(),trailing[1].trim()];
+ }
+ const number=text.match(leadingNumber);
+ if(number&&number[2].trim())return [number[1].trim(),number[2].trim()];
+ return ["",text];
 }
 const icons=[
  '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"/>',
@@ -136,7 +162,7 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  const subtitle=localized.title===title?"":localized.title;
  const country=[countryLabel,clean(raw.region||raw.relatedCountryRegion),clean(localized.category||localized.dishType)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(" · ");
  const stats=[servings(raw.servings,l),displayDuration(raw.prepTimeText||raw.prepTime,l),displayDuration(raw.cookTimeText||raw.cookTime,l),displayDuration(raw.passiveTimeText,l)].map((v,i)=>v?'<div class="nk-std-stat">'+icons[i]+'<div><small>'+esc(l[i])+'</small><strong>'+esc(v)+'</strong></div></div>':"").join("");
- const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
+ const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v,lang);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
  const instructions=localized.steps.map((v,i)=>'<li><span class="nk-std-num">'+String(i+1).padStart(2,"0")+'</span><span>'+esc(v)+'</span></li>').join("");
  const source=clean(raw.verificationSource||raw.sourceUrl);
  const sourceHref=/^https?:\/\//i.test(source)?absoluteAsset(source,assetBase):(/^https?:\/\//i.test(clean(raw.sourceUrl))?absoluteAsset(raw.sourceUrl,assetBase):"");

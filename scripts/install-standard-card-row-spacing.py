@@ -6,7 +6,7 @@ APP=Path("/opt/projects/niliskitchen").resolve()
 NAME="niliskitchen-api"
 REPO="https://raw.githubusercontent.com/Didi1967/Nili-s-Kitchen/"
 BASE={"server.js":"ced8cc7aea8915f28bed2f777dc884a77d870ad6","standard-recipe-card.mjs":"7db22cc8fcb8cc8bd3077a7c191281fb1be49cfd"}
-PAYLOAD={"server.js":"ced8cc7aea8915f28bed2f777dc884a77d870ad6","standard-recipe-card.mjs":"606e20b7ecc157b0402e1d817f11dc5c0a46188d","standard-recipe-card.test.mjs":"5be4d6fb41d50def05577521b2bc638d18f5e067","modern-recipe-card-layout.mjs":"20054fae1ba041d241afe3aa08a27ff054aa71d5","modern-recipe-card-layout.test.mjs":"06f87b5c7c45f8b9e557c8b32a90f759137c49d6"}
+PAYLOAD={"server.js":"ced8cc7aea8915f28bed2f777dc884a77d870ad6","standard-recipe-card.mjs":"f7844875976cfd25d143eb3f48aab4bc00126269","standard-recipe-card.test.mjs":"9b11365d1d3b2a04ab622da83e8903891f69edb2","modern-recipe-card-layout.mjs":"20054fae1ba041d241afe3aa08a27ff054aa71d5","modern-recipe-card-layout.test.mjs":"06f87b5c7c45f8b9e557c8b32a90f759137c49d6"}
 LOGO="50100398c9bb8ecb8f6a8421cd4964e4ec6e2c8a"
 def fail(message): raise RuntimeError(message)
 def blob(p):
