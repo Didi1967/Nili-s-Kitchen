@@ -89,3 +89,238 @@ test("footer is outside the only scroll container and full card uses viewport he
  assert.match(html,/height:calc\(100dvh - var\(--nk-header-offset,60px\)\)/);
  assert.match(html,/\.nk-std-scroll\{flex:1 1 0;min-height:0;overflow:auto/);
 });
+
+
+test("ingredient quantities and step numbers share a compact logical column in every language",()=>{
+ for(const lang of Object.keys(CARD_LABELS)){
+  const raw=sample();
+  const html=buildStandardCard({raw,localized:{title:"Recipe",ingredients:["300 g flour","salt as needed"],steps:["Mix","Serve"]},lang,photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Country"});
+  assert.match(html,/\.nk-std-ingredients li,\.nk-std-method li\{display:grid;grid-template-columns:minmax\(0,clamp\(3\.25rem,10cqw,4\.5rem\)\) minmax\(0,1fr\);column-gap:clamp\(8px,1\.4cqw,12px\)/);
+  assert.match(html,/\.nk-std-amount,\.nk-std-num\{[^}]*text-align:end/);
+  assert.match(html,/<li><span class="nk-std-amount">300 g<\/span><span>flour<\/span><\/li>/);
+  assert.match(html,/<li><span class="nk-std-amount" aria-hidden="true"><\/span><span>salt as needed<\/span><\/li>/);
+  assert.match(html,/<li><span class="nk-std-num">01<\/span><span>Mix<\/span><\/li>/);
+  assert.ok(html.includes(lang==="ar"?'dir="rtl"':'dir="ltr"'));
+ }
+});
+
+
+// Language-specific examples are synthetic regression fixtures, not stored recipe translations.
+test("localized amounts retain their digits, fractions and units in the shared column",()=>{
+ const examples=[
+  [
+    "en",
+    "2 kg",
+    [
+      "",
+      "2 kg"
+    ]
+  ],
+  [
+    "en",
+    "1 ½",
+    [
+      "",
+      "1 ½"
+    ]
+  ],
+  [
+    "zh",
+    "200克",
+    [
+      "",
+      "200克"
+    ]
+  ],
+  [
+    "en",
+    "1 ½ cups milk",
+    [
+      "1 ½ cups",
+      "milk"
+    ]
+  ],
+  [
+    "en",
+    "1 1/2 cups milk",
+    [
+      "1 1/2 cups",
+      "milk"
+    ]
+  ],
+  [
+    "tr",
+    "2 adet yumurta",
+    [
+      "2 adet",
+      "yumurta"
+    ]
+  ],
+  [
+    "de",
+    "300 g Mehl",
+    [
+      "300 g",
+      "Mehl"
+    ]
+  ],
+  [
+    "fr",
+    "1 c. à soupe d'huile",
+    [
+      "1 c. à soupe",
+      "d'huile"
+    ]
+  ],
+  [
+    "es",
+    "2 cucharadas de aceite",
+    [
+      "2 cucharadas",
+      "de aceite"
+    ]
+  ],
+  [
+    "pt",
+    "1 colher de sopa de azeite",
+    [
+      "1 colher de sopa",
+      "de azeite"
+    ]
+  ],
+  [
+    "ru",
+    "200 г сыра",
+    [
+      "200 г",
+      "сыра"
+    ]
+  ],
+  [
+    "ar",
+    "٢٠٠ غ جبن",
+    [
+      "٢٠٠ غ",
+      "جبن"
+    ]
+  ],
+  [
+    "ja",
+    "チーズ 200g",
+    [
+      "200g",
+      "チーズ"
+    ]
+  ],
+  [
+    "zh",
+    "200克奶酪",
+    [
+      "200克",
+      "奶酪"
+    ]
+  ],
+  [
+    "zh",
+    "奶酪200克",
+    [
+      "200克",
+      "奶酪"
+    ]
+  ],
+  [
+    "en",
+    "salt as needed",
+    [
+      "",
+      "salt as needed"
+    ]
+  ],
+  [
+    "en",
+    "7-up soda",
+    [
+      "",
+      "7-up soda"
+    ]
+  ],
+  [
+    "ja",
+    "卵2個",
+    [
+      "2個",
+      "卵"
+    ]
+  ],
+  [
+    "en",
+    "2–3 tbsp olive oil",
+    [
+      "2–3 tbsp",
+      "olive oil"
+    ]
+  ],
+  [
+    "tr",
+    "1 yemek kaşığı tuz",
+    [
+      "1 yemek kaşığı",
+      "tuz"
+    ]
+  ],
+  [
+    "ar",
+    "١٫٥ كوب حليب",
+    [
+      "١٫٥ كوب",
+      "حليب"
+    ]
+  ],
+  [
+    "ja",
+    "200gチーズ",
+    [
+      "200g",
+      "チーズ"
+    ]
+  ],
+  [
+    "ja",
+    "醤油 大さじ1",
+    [
+      "大さじ1",
+      "醤油"
+    ]
+  ],
+  [
+    "ja",
+    "大さじ1 醤油",
+    [
+      "大さじ1",
+      "醤油"
+    ]
+  ],
+  [
+    "ja",
+    "大さじ12",
+    [
+      "",
+      "大さじ12"
+    ]
+  ],
+  [
+    "en",
+    "300 g flour",
+    [
+      "300 g",
+      "flour"
+    ]
+  ]
+];
+ const escape=v=>String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ for(const [lang,original,[amount,name]] of examples){
+  const raw=sample();const html=buildStandardCard({raw,localized:{title:"Recipe",ingredients:[original],steps:["Mix"]},lang,photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Country"});
+  const row='<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+escape(amount)+'</span><span>'+escape(name)+'</span></li>';
+  assert.ok(html.includes(row),lang+": "+original);
+ }
+});
