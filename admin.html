@@ -1748,6 +1748,33 @@ async function openRecipeCardLanguages(id) {
   }
 }
 
+function openPilotFullPage(html){
+ if(!html||document.getElementById("nkPilotFullPage"))return;
+ const overlay=document.createElement("div");overlay.id="nkPilotFullPage";
+ overlay.style.cssText="position:fixed;inset:0;z-index:14000;height:100vh;height:100dvh;width:100%;background:#fffaf3;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box";
+ overlay.innerHTML='<div style="display:flex;align-items:center;flex:0 0 auto;min-height:32px;padding:env(safe-area-inset-top,0px) 8px 0;background:#fffaf3;border-bottom:1px solid #e6dac4"><button type="button" aria-label="Admin incelemesine geri dön" style="padding:3px 10px;font-size:13px;border:0;background:transparent;color:#264532;font-weight:700">← Geri</button></div><iframe title="Tam ekran tarif kartı" sandbox="allow-same-origin" style="display:block;flex:1 1 auto;width:100%;min-height:0;border:0;background:#fffaf3"></iframe>';
+ const frame=overlay.querySelector("iframe");frame.srcdoc=html;
+ const previousOverflow=document.body.style.overflow;
+ const token="nkPilotFullPage-"+Date.now();
+ let pushed=false,closed=false;
+ function cleanup(){
+  if(closed)return;closed=true;
+  window.removeEventListener("popstate",onPop);
+  window.removeEventListener("keydown",onKey);
+  overlay.remove();document.body.style.overflow=previousOverflow;
+ }
+ function onPop(){cleanup();}
+ function goBack(){
+  const ownsEntry=pushed&&history.state?.nkPilotFullPage===token;
+  cleanup();if(ownsEntry)history.back();
+ }
+ function onKey(e){if(e.key==="Escape"){e.preventDefault();goBack();}}
+ overlay.querySelector("button").onclick=goBack;
+ document.body.style.overflow="hidden";document.body.appendChild(overlay);
+ try{history.pushState({...history.state,nkPilotFullPage:token},"",location.href);pushed=true;window.addEventListener("popstate",onPop);}catch{/* The visible back button remains usable. */}
+ window.addEventListener("keydown",onKey);
+}
+
 async function openStandardCardPilotReview(){
  const existing=document.getElementById("nkPilotReview");if(existing)existing.remove();
  const modal=document.createElement("div");modal.id="nkPilotReview";
@@ -1760,18 +1787,20 @@ async function openStandardCardPilotReview(){
   if(!response.ok||!data.success)throw Error(data.error||"Pilot yüklenemedi");
   if(!modal.isConnected)return;
   const labels={tr:"Türkçe",en:"İngilizce",de:"Almanca",fr:"Fransızca",es:"İspanyolca",pt:"Portekizce",ru:"Rusça",ar:"Arapça",ja:"Japonca",zh:"Çince"};
-  content.innerHTML='<p style="margin:8px 0;font-size:13px">'+data.count+' kart · Sadece inceleme, üretim veya onay yok.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px"><label>Yemek<select data-dish style="display:block;width:100%"></select></label><label>Dil<select data-lang style="display:block;width:100%"></select></label></div><p data-state role="status" style="margin:8px 0;font-size:13px"></p><iframe title="Pilot tarif kartı" sandbox="allow-same-origin" style="display:block;width:100%;height:74vh;border:0;background:#fffaf3"></iframe>';
+  content.innerHTML='<p style="margin:8px 0;font-size:13px">'+data.count+' kart · Sadece inceleme, üretim veya onay yok.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px"><label>Yemek<select data-dish style="display:block;width:100%"></select></label><label>Dil<select data-lang style="display:block;width:100%"></select></label></div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><p data-state role="status" style="margin:0;font-size:13px"></p><button type="button" class="primary" data-fullscreen disabled>Tam ekran</button></div><iframe title="Pilot tarif kartı" sandbox="allow-same-origin" style="display:block;width:100%;height:74vh;border:0;background:#fffaf3"></iframe>';
   const dish=content.querySelector("[data-dish]"),lang=content.querySelector("[data-lang]"),state=content.querySelector("[data-state]"),frame=content.querySelector("iframe");
   for(const r of data.recipes){const option=document.createElement("option");option.value=r.id;option.textContent=r.title;dish.appendChild(option);}
+  const fullButton=content.querySelector("[data-fullscreen]");
+  fullButton.onclick=()=>openPilotFullPage(frame.srcdoc);
   let serial=0;
   const show=async()=>{
-   const seq=++serial,id=dish.value,l=lang.value;state.textContent="Kart yükleniyor…";frame.srcdoc="";
+   const seq=++serial,id=dish.value,l=lang.value;state.textContent="Kart yükleniyor…";fullButton.disabled=true;frame.srcdoc="";
    try{
     const reply=await adminFetch(API_BASE+"/admin/standard-card-pilot/"+encodeURIComponent(id)+"/"+encodeURIComponent(l));const result=await reply.json();
     if(!reply.ok||!result.success)throw Error(result.error||"Kart açılamadı");
     if(seq!==serial||!modal.isConnected)return;
     frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#fffaf3;--nk-header-offset:0px">'+result.html;
-    state.textContent="İncelemeye hazır.";
+    state.textContent="İncelemeye hazır.";fullButton.disabled=false;
    }catch(e){if(seq===serial&&modal.isConnected)state.textContent=e.message;}
   };
   const languages=()=>{const previous=lang.value;lang.replaceChildren();const recipe=data.recipes.find(r=>r.id===dish.value);for(const l of recipe?.languages||[]){const option=document.createElement("option");option.value=l;option.textContent=labels[l]||l.toUpperCase();lang.appendChild(option);}if([...lang.options].some(o=>o.value===previous))lang.value=previous;else if([...lang.options].some(o=>o.value==="tr"))lang.value="tr";show();};
