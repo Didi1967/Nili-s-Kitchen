@@ -109,10 +109,13 @@ export const STANDARD_CARD_CSS=`
 .nk-std-card h2{font-family:Raleway,"Segoe UI",Arial,sans-serif!important;font-weight:600;text-align:center;font-size:clamp(20px,3.4cqw,27px);margin:0 0 12px}
 .nk-std-card ul,.nk-std-card ol{list-style:none;margin:0;padding:0}
 .nk-std-card li,.nk-std-card li span{font-family:Lato,"Segoe UI",Arial,sans-serif!important}.nk-std-card li{font-size:clamp(15px,2.3cqw,18px);font-weight:400;line-height:1.30;overflow-wrap:anywhere}
-.nk-std-ingredients li{border-bottom:1px solid var(--nk-line);padding:7px 0;display:flex;gap:12px}
-.nk-std-amount{color:var(--nk-orange);font-weight:700;min-width:min(33%,7rem);flex-shrink:0}
-.nk-std-method li{display:flex;gap:12px;margin-bottom:clamp(12px,2cqw,22px)}
-.nk-std-num{color:var(--nk-orange);font-weight:500;flex:none}
+.nk-std-ingredients li,.nk-std-method li{display:grid;grid-template-columns:minmax(0,clamp(2.5rem,8cqw,3.5rem)) minmax(0,1fr);column-gap:clamp(8px,1.2cqw,12px);align-items:start}
+.nk-std-ingredients li{border-bottom:1px solid var(--nk-line);padding:7px 0}
+.nk-std-method li{margin-bottom:clamp(12px,2cqw,22px)}
+.nk-std-amount,.nk-std-num{color:var(--nk-orange);font-variant-numeric:tabular-nums;text-align:end;min-width:0;overflow-wrap:anywhere}
+.nk-std-amount{font-weight:700}.nk-std-num{font-weight:500}
+.nk-std-ingredients li>span:last-child,.nk-std-method li>span:last-child{min-width:0;text-align:start;overflow-wrap:anywhere}
+.nk-std-amount:empty{visibility:hidden}
 .nk-std-source{border-top:1px solid var(--nk-line);padding:12px 0;color:var(--nk-muted);font-size:clamp(12px,1.7cqw,18px);overflow-wrap:anywhere}
 .nk-std-source a{color:var(--nk-green)}
 .nk-std-footer{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;flex:0 0 auto;background:var(--nk-bg);border-top:1px solid var(--nk-line);margin:0 clamp(12px,3.9cqw,42px);padding:7px 0 max(5px,env(safe-area-inset-bottom,0px));font-size:clamp(11px,1.7cqw,15px);color:var(--nk-muted)}
@@ -133,7 +136,7 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  const subtitle=localized.title===title?"":localized.title;
  const country=[countryLabel,clean(raw.region||raw.relatedCountryRegion),clean(localized.category||localized.dishType)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(" · ");
  const stats=[servings(raw.servings,l),displayDuration(raw.prepTimeText||raw.prepTime,l),displayDuration(raw.cookTimeText||raw.cookTime,l),displayDuration(raw.passiveTimeText,l)].map((v,i)=>v?'<div class="nk-std-stat">'+icons[i]+'<div><small>'+esc(l[i])+'</small><strong>'+esc(v)+'</strong></div></div>':"").join("");
- const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v);return '<li>'+(amount?'<span class="nk-std-amount">'+esc(amount)+'</span>':'')+'<span>'+esc(name)+'</span></li>'}).join("");
+ const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
  const instructions=localized.steps.map((v,i)=>'<li><span class="nk-std-num">'+String(i+1).padStart(2,"0")+'</span><span>'+esc(v)+'</span></li>').join("");
  const source=clean(raw.verificationSource||raw.sourceUrl);
  const sourceHref=/^https?:\/\//i.test(source)?absoluteAsset(source,assetBase):(/^https?:\/\//i.test(clean(raw.sourceUrl))?absoluteAsset(raw.sourceUrl,assetBase):"");
