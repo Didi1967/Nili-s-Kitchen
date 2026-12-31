@@ -27,3 +27,14 @@ test("standard-first public views retain original recipe path; admin only expose
  assert.match(admin,/startStandardGeneration/);
  for(const script of admin.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){if(script[1].trim())new vm.Script(script[1]);}
 });
+test("recipe card viewer lists all ten languages, only active or ready drafts can preview",()=>{
+ const s=read("admin.html"),a=s.indexOf("const standardLanguageNames="),b=s.indexOf("async function openRecipeCardLanguages",a);
+ const cards=[{lang:"tr",standardActive:true}],jobs=[{id:"a",lang:"en",status:"ready"},{id:"a",lang:"ru",status:"running"},{id:"b",lang:"ja",status:"ready"}];
+ const rows=vm.runInNewContext(s.slice(a,b)+";standardLanguageRows(cards,jobs,'a')",{cards,jobs});
+ assert.equal(rows.length,10);
+ assert.equal(rows.find(r=>r.lang==="tr").active,true);
+ assert.equal(rows.find(r=>r.lang==="en").draft,true);
+ assert.equal(rows.find(r=>r.lang==="ru").selectable,false);
+ assert.equal(rows.find(r=>r.lang==="ja").selectable,true);
+ assert.equal(rows.filter(r=>r.active||r.draft).length,2);
+});

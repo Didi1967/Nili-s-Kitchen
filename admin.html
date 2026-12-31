@@ -1618,6 +1618,15 @@ function approvedRecipeActions(recipe) {
   `;
 }
 
+const standardLanguageNames={tr:"Türkçe",en:"İngilizce",de:"Almanca",fr:"Fransızca",es:"İspanyolca",pt:"Portekizce",ru:"Rusça",ar:"Arapça",ja:"Japonca",zh:"Çince"};
+function standardLanguageRows(cards,jobs,id){
+ const states={queued:"Bekliyor",running:"Üretiliyor",ready:"Onay bekliyor",failed:"Hata",blocked:"Engellendi",interrupted:"Kesildi",cancelled:"İptal"};
+ return Object.entries(standardLanguageNames).map(([lang,name])=>{
+  const card=cards.find(c=>c.lang===lang),job=jobs.find(j=>String(j.id)===String(id)&&j.lang===lang);
+  const active=Boolean(card?.standardActive),draft=!active&&job?.status==="ready",busy=!active&&["queued","running"].includes(job?.status);
+  return {lang,name,active,draft,busy,status:active?"Aktif":(states[job?.status]||"Henüz üretilmedi"),selectable:!active&&!draft&&!busy};
+ });
+}
 async function openRecipeCardLanguages(id){
  let modal=document.getElementById("recipeCardLanguagesModal");if(modal)modal.remove();
  modal=document.createElement("div");modal.id="recipeCardLanguagesModal";modal.style.cssText="position:fixed;inset:0;z-index:11000;background:#172033aa;padding:12px;overflow:auto";
@@ -1626,11 +1635,29 @@ async function openRecipeCardLanguages(id){
  const root=modal.querySelector("[data-content]");
  try{
   const r=await adminFetch(API_BASE+"/admin/recipe-card/"+encodeURIComponent(id)+"/languages"),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Kartlar yüklenemedi");
-  const active=d.cards.filter(c=>c.standardActive).length;
-  root.innerHTML='<h2>'+adminEscape(d.title)+'</h2><p>'+active+'/10 standart kart aktif</p><div style="display:flex;flex-wrap:wrap;gap:8px">'+d.cards.map(c=>'<label style="border:1px solid #e6dac4;padding:8px;border-radius:8px"><input type="checkbox" data-lang="'+adminEscape(c.lang)+'" '+(c.standardActive?'disabled':'checked')+'> '+adminEscape(c.lang.toUpperCase())+' '+(c.standardActive?'· Aktif':'· Eksik')+'</label>').join("")+'</div><button class="primary" data-generate style="margin:10px 0" '+(active===10?'disabled':'')+'>Seçili eksik kartları üret</button><div data-active></div>';
-  root.querySelector("[data-generate]").onclick=()=>{const languages=[...root.querySelectorAll("[data-lang]:checked")].map(e=>e.dataset.lang);modal.remove();startStandardGeneration([String(id)],languages)};
-  const list=root.querySelector("[data-active]");
-  for(const c of d.cards.filter(c=>c.standardActive)){const b=document.createElement("button");b.type="button";b.textContent=c.lang.toUpperCase()+" kartı gör";b.onclick=async()=>{try{const r=await fetch(API_BASE+"/public-standard-card/"+encodeURIComponent(id)+"?lang="+encodeURIComponent(c.lang),{cache:"no-store"}),v=await r.json();if(!r.ok||!v.success)throw Error("Kart açılamadı");openPilotFullPage('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'+v.html)}catch(e){alert(e.message)}};list.appendChild(b)}
+  let jobs=[],statusUnavailable=false;
+  try{const r=await adminFetch(API_BASE+"/admin/standard-generation/status"),v=await r.json();if(!r.ok||!v.success)throw Error("Durum alınamadı");jobs=v.batch?.jobs||[];}catch{statusUnavailable=true;}
+  if(!modal.isConnected)return;
+  const cards=standardLanguageRows(d.cards||[],jobs,id),active=cards.filter(c=>c.active).length;
+  root.innerHTML='<h2>'+adminEscape(d.title)+'</h2><p>'+active+'/10 standart kart aktif</p><div data-rows style="display:grid;gap:7px"></div><p data-note role="status"></p><button class="primary" data-generate>Seçili eksik kartları üret</button>';
+  const list=root.querySelector("[data-rows]"),generate=root.querySelector("[data-generate]");
+  if(statusUnavailable)root.querySelector("[data-note]").textContent="Taslak durumu alınamadı. Aktif kartlar görüntülenebilir; üretim için pencereyi yeniden açın.";
+  for(const c of cards){
+   const row=document.createElement("div");row.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;border:1px solid #e6dac4;border-radius:8px;padding:9px";
+   const label=document.createElement("label");label.style.cssText="display:flex;gap:8px;align-items:center;min-width:0";
+   const check=document.createElement("input");check.type="checkbox";check.dataset.lang=c.lang;check.disabled=!c.selectable||statusUnavailable;check.checked=c.selectable&&!statusUnavailable;label.appendChild(check);
+   const caption=document.createElement("span");caption.textContent=c.name+" · "+c.status;label.appendChild(caption);row.appendChild(label);
+   const b=document.createElement("button");b.type="button";b.textContent=c.active?"Kartı gör":c.draft?"Taslağı gör":"Kart yok";b.disabled=!c.active&&!c.draft;
+   b.onclick=async()=>{b.disabled=true;try{
+    const endpoint=c.active?"/public-standard-card/"+encodeURIComponent(id)+"?lang="+encodeURIComponent(c.lang):"/admin/standard-generation/preview/"+encodeURIComponent(id)+"/"+encodeURIComponent(c.lang);
+    const reply=await (c.active?fetch(API_BASE+endpoint,{cache:"no-store"}):adminFetch(API_BASE+endpoint)),v=await reply.json();if(!reply.ok||!v.success)throw Error(v.error||"Kart açılamadı");
+    if(modal.isConnected)openPilotFullPage('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+v.html);
+   }catch(e){alert(e.message)}finally{b.disabled=!c.active&&!c.draft}};
+   row.appendChild(b);list.appendChild(row);
+  }
+  const update=()=>generate.disabled=statusUnavailable||!root.querySelector("[data-lang]:checked:not(:disabled)");
+  list.addEventListener("change",update);update();
+  generate.onclick=()=>{const languages=[...root.querySelectorAll("[data-lang]:checked:not(:disabled)")].map(e=>e.dataset.lang);if(!languages.length)return;modal.remove();startStandardGeneration([String(id)],languages)};
  }catch(e){root.textContent=e.message;}
 }
 let standardStartBusy=false;
