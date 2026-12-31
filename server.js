@@ -5974,7 +5974,7 @@ mountStandardCardRoutes(app,{
   provider:()=>String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase(),
   enabled:()=>process.env.NILI_STANDARD_CARDS_DISABLED!=="1"
 });
-mountStandardCardPilotReview(app,{resolveMetadata:resolveStandardCardMetadata,requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
+mountStandardCardPilotReview(app,{writeRecipes:writeApprovedRecipes,validate:nkTranslationIssues,resolveMetadata:resolveStandardCardMetadata,requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
   readRecipes:readApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,resolvePhoto:standardCardPhoto,
   resolveFlag:standardCardOrigin,assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com"});
 
