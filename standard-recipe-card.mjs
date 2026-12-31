@@ -115,14 +115,40 @@ function renderExtraCardInfo(raw,localized,lang,l){
  const other=rows.length?'<section class="nk-std-extra" aria-label="'+esc(x[1])+'">'+rows.map(([label,value,original,icon])=>'<div class="nk-std-stat">'+icons[icon]+'<div><small>'+esc(label)+'</small><strong>'+(original?'<span lang="tr">'+esc(value)+'</span>':esc(value))+'</strong>'+(original?'<small>'+esc(x[6])+'</small>':"")+'</div></div>').join("")+'</section>':"";
  return serve+other;
 }
-function splitIngredient(v) {
- // Only style a leading amount; never change or discard any of the original wording.
- const m=v.match(/^(\d+(?:[.,]\d+)?(?:\s*[\/–-]\s*\d+(?:[.,]\d+)?)?[¼½¾]?|[¼½¾])(?:\s+|(?=[\p{L}]))/u);
- if(!m)return ["",v];
- const after=v.slice(m[0].length);const unit=after.match(/^(g|kg|mg|ml|cl|l|oz|lb|tsp|tbsp|cup(?:s)?|yk|çk|diş|adet|dal|şerit|г|кг|мл|л|克|毫升|個|枚|本|大さじ|小さじ)(?=\s|$)/iu);
- let end=m[0].length+(unit?unit[0].length:0);
- if(unit&&after.slice(unit[0].length).trim()==="")return ["",v];
- return [v.slice(0,end).trim(),v.slice(end).trim()];
+// Display-only parsing: preserve the original text, digits, units and fractions.
+const amountDigit=String.raw`\p{Nd}+(?:[.,٫٬]\p{Nd}+)?`;
+const amountFraction=String.raw`(?:\p{Nd}+\s*[/⁄]\s*\p{Nd}+|[¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])`;
+const amountAtom=String.raw`(?:${amountDigit}\s+${amountFraction}|${amountDigit}[¼½¾⅓⅔⅛⅜⅝⅞]|${amountFraction}|${amountDigit})`;
+const amountNumber=String.raw`(?:${amountAtom}(?:\s*[-–—]\s*${amountAtom})?)`;
+const amountUnit=String.raw`(?:kg|mg|g|ml|cl|dl|l|oz|lbs?|tsp|tbsp|cups?|tablespoons?|teaspoons?|cloves?|pieces?|lit(?:er|re)s?|grams?|kilograms?|yemek\s+kaşığı|tatlı\s+kaşığı|çay\s+kaşığı|su\s+bardağı|yk|çk|diş|adet|dal|şerit|г|кг|мг|мл|л|ст\.\s*л\.|ч\.\s*л\.|غرام|جرام|كغ|ملغ|مل|غ|جم|لتر|كوب|أكواب|ملعقة\s+(?:كبيرة|صغيرة)|c\.\s*à\s*(?:soupe|café)|cucharadas?|cucharaditas?|colher(?:es)?\s+de\s+(?:sopa|chá)|xícaras?|tasses?|cuillères?\s+à\s+(?:soupe|café)|EL|TL)`;
+const eastUnit=String.raw`(?:千克|公斤|毫克|毫升|公升|克|升|杯|茶匙|汤匙|个|片|根|颗|個|枚|本|粒|袋|合|カップ|大さじ|小さじ|グラム|キログラム)`;
+const leadingKnown=new RegExp(String.raw`^(${amountNumber}\s*(?:${eastUnit}|${amountUnit}(?=\s|$|\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana})))\s*(.+)$`,"iu");
+const leadingNumber=new RegExp(String.raw`^(${amountNumber})\s+(.+)$`,"u");
+const amountOnly=new RegExp(String.raw`^${amountNumber}(?:\s*(?:${eastUnit}|${amountUnit}))?$`,"iu");
+const trailingKnown=new RegExp(String.raw`^(.+?)\s*(${amountNumber}\s*(?:${eastUnit}|${amountUnit}))$`,"iu");
+const japaneseMeasure=String.raw`(?:大さじ|小さじ)\s*${amountNumber}`;
+const japaneseMeasureOnly=new RegExp("^"+japaneseMeasure+"$","u");
+const japaneseLeading=new RegExp("^("+japaneseMeasure+")\\s*(.+)$","u");
+const japaneseTrailing=new RegExp("^(.+?)\\s*("+japaneseMeasure+")$","u");
+function splitIngredient(v,lang) {
+ // Prefer explicitly recognized amounts. Unrecognized rows remain intact.
+ const text=clean(v);
+ if(text.length>512||amountOnly.test(text)||(lang==="ja"&&japaneseMeasureOnly.test(text)))return ["",text];
+ if(lang==="ja"){
+  const before=text.match(japaneseLeading),after=text.match(japaneseTrailing);
+  if(before)return [before[1].trim(),before[2].trim()];
+  if(after)return [after[2].trim(),after[1].trim()];
+ }
+ const leading=text.match(leadingKnown);
+ if(leading&&leading[2].trim())return [leading[1].trim(),leading[2].trim()];
+ // Japanese/Chinese translations often put the quantity after the ingredient.
+ if(lang==="ja"||lang==="zh"){
+  const trailing=text.match(trailingKnown);
+  if(trailing&&/\p{L}/u.test(trailing[1]))return [trailing[2].trim(),trailing[1].trim()];
+ }
+ const number=text.match(leadingNumber);
+ if(number&&number[2].trim())return [number[1].trim(),number[2].trim()];
+ return ["",text];
 }
 const icons=[
  '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"/>',
@@ -194,7 +220,7 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  const country=[countryLabel,clean(raw.region||raw.relatedCountryRegion),clean(localized.category||localized.dishType)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(" · ");
  const resting=displayDuration(raw.passiveTimeText,l);
  const stats=[{label:l[0],value:servings(raw.servings,l),icon:0},{label:l[1],value:displayDuration(raw.prepTimeText||raw.prepTime,l),icon:1},{label:l[2],value:displayDuration(raw.cookTimeText||raw.cookTime,l),icon:2},{label:DIFFICULTY_LABELS[lang][0],value:displayDifficulty(raw.difficulty,lang),icon:4}].map(({label,value,icon})=>'<div class="nk-std-stat">'+icons[icon]+'<div><small>'+esc(label)+'</small><strong>'+esc(value||"—")+'</strong>'+(icon===1&&resting?'<small class="nk-std-rest">'+esc(l[3]+": "+resting)+'</small>':"")+'</div></div>').join("");
- const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
+ const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v,lang);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
  const instructions=localized.steps.map((v,i)=>'<li><span class="nk-std-num">'+String(i+1).padStart(2,"0")+'</span><span>'+esc(v)+'</span></li>').join("");
  const source=clean(raw.sourceUrl||raw.verificationSource);
  const sourceHref=/^https?:\/\//i.test(source)?absoluteAsset(source,assetBase):(/^https?:\/\//i.test(clean(raw.sourceUrl))?absoluteAsset(raw.sourceUrl,assetBase):"");
@@ -202,7 +228,7 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  return '<style>'+STANDARD_CARD_CSS+'</style><article class="nk-std-card" lang="'+esc(lang)+'" dir="'+(lang==="ar"?"rtl":"ltr")+'"><header class="nk-std-fixed"><div class="nk-std-heading"><div><div class="nk-std-country">'+(flagUrl?'<img src="'+esc(flagUrl)+'" alt="">':'')+'<span>'+esc(country)+'</span></div><h1>'+esc(title)+'</h1>'+(subtitle?'<p class="nk-std-sub">'+esc(subtitle)+'</p>':'')+'</div><img class="nk-std-logo" src="'+esc(logo)+'" alt="Nili’s Kitchen"></div><details class="nk-std-photo-zoom"><summary aria-label="'+esc({tr:"Yemek fotoğrafını aç veya kapat",en:"Expand or close food photo",de:"Foto öffnen oder schließen",fr:"Agrandir ou fermer la photo",es:"Ampliar o cerrar foto",pt:"Ampliar ou fechar foto",ru:"Увеличить или закрыть фото",ar:"تكبير الصورة أو إغلاقها",ja:"料理写真を拡大または閉じる",zh:"放大或关闭菜品照片"}[lang])+'"><img class="nk-std-food" src="'+esc(image)+'" alt="'+esc(title)+'"></summary></details><div class="nk-std-stats">'+stats+'</div></header><div class="nk-std-scroll"><div class="nk-std-cols"><section class="nk-std-ingredients"><h2>'+esc(l[4])+'</h2><ul>'+ingredientList+'</ul></section><section class="nk-std-method"><h2>'+esc(l[5])+'</h2><ol>'+instructions+'</ol></section></div>'+renderExtraCardInfo(raw,localized,lang,l)+sourceHTML+'</div><footer class="nk-std-footer"><div class="nk-std-brand"><img src="'+esc(logo)+'" alt=""><strong>NILI’S KITCHEN</strong><span>· '+esc(l[7])+'</span></div><span>© '+new Date().getFullYear()+' · '+esc(l[8])+'</span></footer></article>';
 }
 
-export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,mapRecipe,recipeSteps,validate,assetBase,resolvePhoto,resolveFlag,provider,enabled=()=>true}){
+export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,mapRecipe,recipeSteps,validate,assetBase,resolvePhoto,resolveFlag,provider,resolveMetadata=raw=>raw,enabled=()=>true}){
  const previews=new Map();
  const find=(id,list=readRecipes())=>list.find(r=>String(r.id)===String(id).replace(/^nili-/,"")&&r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted);
  const failure=(res,status,error)=>res.status(status).json({success:false,error});
@@ -212,8 +238,9 @@ export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,m
   const loc=await localize(mapped,lang);
   const lines=readyTranslation({raw,localized:loc,lang,recipeSteps,validate,provider:provider()});
   const origin=resolveFlag(raw,loc,lang);
-  const html=buildStandardCard({raw,localized:{...lines,category:loc.category||loc.dishType},lang,photo,flag:origin.flag,countryLabel:origin.label,assetBase});
-  return {html,revision:fullRevision(raw,photo),semanticRevision:semanticRevision(raw),translationRevision:translationRevision(lines)};
+  const enriched=resolveMetadata(raw);
+  const html=buildStandardCard({raw:enriched,localized:{...lines,category:loc.category||loc.dishType},lang,photo,flag:origin.flag,countryLabel:origin.label,assetBase});
+  return {html,revision:fullRevision(enriched,photo),semanticRevision:semanticRevision(raw),translationRevision:translationRevision(lines)};
  };
  app.get("/public-standard-card/:id",async(req,res)=>{
   const lang=clean(req.query.lang).toLowerCase(),raw=find(req.params.id);
@@ -236,7 +263,7 @@ export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,m
   const lang=clean(req.params.lang).toLowerCase(),token=clean(req.body?.token),preview=previews.get(token);
   if(!preview||preview.expires<Date.now()||preview.id!==String(req.params.id)||preview.lang!==lang)return failure(res,409,"Preview expired or mismatched");
   const list=readRecipes(),raw=find(req.params.id,list);
-  if(!raw||fullRevision(raw,resolvePhoto(raw,mapRecipe(raw)))!==preview.revision)return failure(res,409,"Recipe or photo changed; preview again");
+  if(!raw||fullRevision(resolveMetadata(raw),resolvePhoto(raw,mapRecipe(raw)))!==preview.revision)return failure(res,409,"Recipe or photo changed; preview again");
   raw.standardCardLanguages={...(raw.standardCardLanguages||{}),[lang]:{version:STANDARD_CARD_VERSION,approvedAt:new Date().toISOString(),semanticRevision:preview.semanticRevision,translationRevision:preview.translationRevision}};
   // Preserve all legacy URLs, files and statuses. No old-card writer is called.
   writeRecipes(list,{reason:"standard-card-approve-"+lang});
