@@ -188,7 +188,7 @@ function applyPlanLanguage(){
     const link=document.getElementById(id);
     if(link) link.href=`index.html${suffix}`;
   });
-  if(activePlan) renderMealPlan(activePlan);
+  if(activePlan)renderMealPlan(activePlan);
 }
 
 function readPantry(){
@@ -211,6 +211,15 @@ function planRecipeIngredients(recipe){
 }
 
 function renderMealPlan(payload){
+  const rows=Array.isArray(payload?.plan)?payload.plan:[];
+  const matching=payload?.lang===planLang||(!payload?.lang&&rows.length>0&&rows.every(item=>item.recipe?._localizedLang===planLang&&!item.recipe._translationUnavailable));
+  if(!matching){
+    const results=document.getElementById("mealPlanResults");
+    if(results)results.hidden=true;
+    const status=document.getElementById("mealPlanStatus");
+    if(status)status.textContent=planCopy("error");
+    return;
+  }
   activePlan=payload;
   localStorage.setItem(PLAN_STORAGE_KEY,JSON.stringify(payload));
   const results=document.getElementById("mealPlanResults");
@@ -326,6 +335,7 @@ async function createMealPlan(){
     });
     const data=await response.json();
     if(!response.ok || !data?.success) throw new Error(data?.error || "Meal plan failed");
+    if(payload.lang!==planLang)return;
     if(status) status.textContent="";
     renderMealPlan(data);
   }catch(error){
@@ -391,6 +401,7 @@ document.addEventListener("DOMContentLoaded",()=>{
     const saved=JSON.parse(localStorage.getItem(PLAN_STORAGE_KEY) || "null");
     if(saved?.success && Array.isArray(saved.plan) && saved.plan.length){
       activePlan=saved;
+      renderMealPlan(saved);
     }
   }catch{
     activePlan=null;

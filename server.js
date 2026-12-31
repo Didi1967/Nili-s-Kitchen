@@ -1,4 +1,4 @@
-import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
+import {mountStandardCardRoutes,standardActive,checkedPilotTranslation} from "./standard-recipe-card.mjs";
 import {createCardMetadataResolver,CALORIE_HEADERS,servingCalories} from "./standard-card-metadata.mjs";
 import {mountCardMetadataReview} from "./card-metadata-review.mjs";
 import {mountStandardGeneration} from "./standard-card-generation.mjs";
@@ -915,6 +915,48 @@ ${JSON.stringify(chunk)}
   );
 }
 
+const PUBLIC_RECIPE_TITLE_FALLBACK=Object.freeze({tr:"Tarif adı hazırlanıyor",en:"Recipe name unavailable",de:"Rezeptname nicht verfügbar",fr:"Nom de recette indisponible",es:"Nombre de receta no disponible",pt:"Nome da receita indisponível",ru:"Название рецепта недоступно",ar:"اسم الوصفة غير متاح",ja:"料理名を取得できません",zh:"菜名暂不可用"});
+function publicTitleValid(source,title,lang){
+  if(typeof title!=="string"||!title.trim())return false;
+  if(["tr","en","de","fr","es","pt"].includes(lang)&&!/\p{Script=Latin}/u.test(title))return false;
+  return !nkTranslationIssues({title:String(source||""),ingredients:[],steps:[]},{title,ingredients:[],steps:[]},lang).some(issue=>/title/i.test(issue));
+}
+function approvedPublicTitle(recipe,lang,rawById){
+  if(!isNiliStoredRecipe(recipe))return "";
+  const raw=rawById.get(String(recipe.sourceId||"").replace(/^nili-/,""));
+  if(!raw||!standardActive(raw,lang))return "";
+  try{
+    const title=checkedPilotTranslation(raw,lang,raw.standardCardLanguages[lang],nkTranslationIssues).title;
+    return publicTitleValid(recipe.title,title,lang)?title:"";
+  }catch{return "";}
+}
+async function resolvePublicListTitles(recipes,lang){
+  const rawById=new Map(readApprovedRecipes().filter(r=>r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted).map(r=>[String(r.id),r]));
+  const titles=recipes.map(recipe=>{
+    if(!recipeNeedsLocalization(recipe,lang))return String(recipe.title||"").trim();
+    const approved=approvedPublicTitle(recipe,lang,rawById);
+    if(approved)return approved;
+    const stored=storedRecipeLocalization(recipe,lang);
+    return stored&&publicTitleValid(recipe.title,stored.title,lang)?stored.title:"";
+  });
+  const missing=recipes.map((recipe,index)=>({recipe,index})).filter(({index})=>!titles[index]);
+  const provider=String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase();
+  if(missing.length&&["openai","deepl"].includes(provider)){
+    const translated=await translateRecipeTitlesBatch(missing.map(({recipe})=>recipe.title||""),lang);
+    missing.forEach(({recipe,index},i)=>{
+      if(publicTitleValid(recipe.title,translated[i],lang))titles[index]=translated[i];
+    });
+  }
+  return titles;
+}
+function publicListTitleFields(title,lang){
+  return {title:title||PUBLIC_RECIPE_TITLE_FALLBACK[lang]||PUBLIC_RECIPE_TITLE_FALLBACK.en,_titleLocalized:Boolean(title)};
+}
+async function localizeFeaturedTitles(recipes,lang){
+  const titles=await resolvePublicListTitles(recipes,lang);
+  return recipes.map((recipe,index)=>({...recipe,...publicListTitleFields(titles[index],lang),_localizedLang:lang,_detailsLocalized:false}));
+}
+
 async function translateRecipeTitlesBatch(items, lang){
   const source = Array.isArray(items)
     ? items.map(item => String(item ?? ""))
@@ -922,7 +964,7 @@ async function translateRecipeTitlesBatch(items, lang){
 
   const targetLang = String(lang || "en").toLowerCase();
 
-  if(!source.length || targetLang === "tr"){
+  if(!source.length){
     return source;
   }
 
@@ -932,7 +974,7 @@ async function translateRecipeTitlesBatch(items, lang){
 
   if(!missing.length){
     return source.map(item =>
-      recipeTranslationCache.get(`${cachePrefix}${item}`) || item
+      recipeTranslationCache.get(`${cachePrefix}${item}`) || ""
     );
   }
 
@@ -984,21 +1026,20 @@ ${JSON.stringify(missing)}
     if(Array.isArray(parsed) && parsed.length === missing.length){
       missing.forEach((item, index) => {
         const translated = String(parsed[index] ?? "").trim();
-        recipeTranslationCache.set(
-          `${cachePrefix}${item}`,
-          translated || item
-        );
+        const same=translated.normalize("NFKC").toLowerCase()===item.trim().normalize("NFKC").toLowerCase();
+        const familiar=/^(?:pizza(?: napoletana)?|croissant|sushi(?: nigiri)?|ramen|tiramisu|biryani|risotto|paella)$/iu.test(item.trim());
+        if(publicTitleValid(item,translated,targetLang)&&(!same||familiar))recipeTranslationCache.set(`${cachePrefix}${item}`,translated);
       });
 
       return source.map(item =>
-        recipeTranslationCache.get(`${cachePrefix}${item}`) || item
+        recipeTranslationCache.get(`${cachePrefix}${item}`) || ""
       );
     }
   }catch(error){
     console.log("TITLE TRANSLATE FAILED:", error.message);
   }
 
-  return source;
+  return source.map(item=>recipeTranslationCache.get(`${cachePrefix}${item}`)||"");
 }
 
 async function localizeIngredientArray(items, lang, force = false){
@@ -2555,9 +2596,10 @@ async function localizeRecipeCollection(recipes, lang, options = {}){
     .map((recipe, index) => ({ recipe, index }))
     .filter(item => recipeNeedsLocalization(item.recipe, lang));
 
+  const resolvedTitles=await resolvePublicListTitles(sourceRecipes,lang);
   if(!targets.length){
-    return sourceRecipes.map(recipe => ({
-      ...recipe,
+    return sourceRecipes.map((recipe,index) => ({
+      ...recipe,...publicListTitleFields(resolvedTitles[index],lang),
       _localizedLang:String(lang || "en").toLowerCase(),
       _detailsLocalized:includeDetails
     }));
@@ -2565,14 +2607,10 @@ async function localizeRecipeCollection(recipes, lang, options = {}){
 
   const configuredTranslationProvider = String(process.env.TRANSLATION_PROVIDER || process.env.RECIPE_TRANSLATION_PROVIDER || "local").toLowerCase();
   if(!["openai", "deepl"].includes(configuredTranslationProvider)){
-    return sourceRecipes.map(recipe =>
-      storedRecipeLocalization(recipe, lang) || {
-        ...recipe,
-        _localizedLang:String(lang || "en").toLowerCase(),
-        _detailsLocalized:includeDetails,
-        _translationUnavailable:true
-      }
-    );
+    return sourceRecipes.map((recipe,index) => ({
+      ...(storedRecipeLocalization(recipe,lang)||{...recipe,_localizedLang:lang,_detailsLocalized:false,_translationUnavailable:true}),
+      ...publicListTitleFields(resolvedTitles[index],lang)
+    }));
   }
 
   const ingredientEntries = [];
@@ -2607,7 +2645,7 @@ async function localizeRecipeCollection(recipes, lang, options = {}){
 
   const [titles, instructions, ingredientTexts, translatedIngredients, translatedStepTexts, translatedMetaTexts] =
   await Promise.all([
-    translateRecipeTitlesBatch(targets.map(item => item.recipe.title || ""), lang),
+    Promise.resolve(targets.map(item=>resolvedTitles[item.index])),
     includeDetails
       ? translateTextBatch(targets.map(item => item.recipe.instructions || ""), lang, true)
       : Promise.resolve(targets.map(item => item.recipe.instructions || "")),
@@ -2669,27 +2707,32 @@ async function localizeRecipeCollection(recipes, lang, options = {}){
   return sourceRecipes.map((recipe, index) => {
     if(!targetByIndex.has(index)){
       return {
-        ...recipe,
+        ...recipe,...publicListTitleFields(resolvedTitles[index],lang),
         _localizedLang:String(lang || "en").toLowerCase(),
         _detailsLocalized:includeDetails
       };
     }
     const targetIndex = targetByIndex.get(index);
-    const translatedTitle = titles[targetIndex] || recipe.title;
+    const translatedTitle = titles[targetIndex];
     const translatedSteps = translatedStepsByTarget[targetIndex] || [];
     const translatedMeta = metaByTarget[targetIndex] || {};
-
+    const sourceIngredients=(Array.isArray(recipe.extendedIngredients)&&recipe.extendedIngredients.length?recipe.extendedIngredients:recipe.usedIngredients||[]).map(item=>String(item?.original||item?.name||item||""));
+    const candidateIngredients=sourceIngredients.map(item=>ingredientMap.get(item)||item);
+    const sourceSteps=instructionStepTexts[targetIndex]||[];
+    const issues=nkTranslationIssues({title:recipe.title,ingredients:sourceIngredients,steps:includeDetails?sourceSteps:[]},{title:translatedTitle||"",ingredients:candidateIngredients,steps:includeDetails?translatedSteps:[]},lang);
+    const previewLocalized=Boolean(translatedTitle)&&!issues.some(issue=>/ingredient|title|metadata/i.test(issue));
+    const detailsLocalized=includeDetails&&Boolean(translatedTitle)&&issues.length===0;
+    const label=(field)=>publicTitleValid(recipe[field],translatedMeta[field],lang)?translatedMeta[field]:"";
     return {
       ...recipe,
-      title: shouldKeepOriginalRecipeTitle(recipe.title, translatedTitle, lang)
-        ? recipe.title
-        : translatedTitle,
+      ...publicListTitleFields(translatedTitle,lang),
       instructions: instructions[targetIndex] || recipe.instructions,
       ingredientsText: ingredientTexts[targetIndex] || recipe.ingredientsText,
-      country: translatedMeta.country || recipe.country,
-      cuisine: translatedMeta.cuisine || recipe.cuisine,
-      category: translatedMeta.category || recipe.category,
-      dishType: translatedMeta.dishType || recipe.dishType,
+      _flagOrigin:[recipe.country,recipe.cuisine,recipe.region].filter(Boolean).join(" "),
+      country: label("country"),
+      cuisine: label("cuisine"),
+      category: label("category"),
+      dishType: label("dishType"),
       localizedSubtitle: translatedMeta.localizedSubtitle || recipe.localizedSubtitle,
       tip: translatedMeta.tip || recipe.tip,
       servingSuggestion: translatedMeta.servingSuggestion || recipe.servingSuggestion,
@@ -2708,7 +2751,8 @@ async function localizeRecipeCollection(recipes, lang, options = {}){
       missedIngredients: localizeArray(recipe.missedIngredients),
       extendedIngredients: localizeArray(recipe.extendedIngredients),
       _localizedLang:String(lang || "en").toLowerCase(),
-      _detailsLocalized:includeDetails
+      _previewLocalized:previewLocalized,
+      _detailsLocalized:detailsLocalized
     };
   });
 }
@@ -2978,12 +3022,19 @@ Before returning, verify every source ingredient has the same food identity in t
 
 app.post("/localize-recipe-detail",async(req,res)=>{
   try{
-    const recipe=req.body?.recipe;
+    let recipe=req.body?.recipe;
     const lang=String(req.body?.lang || "en").toLowerCase();
     if(!recipe || typeof recipe!=="object"){
       return res.status(400).json({error:"Recipe is required"});
     }
-    return res.json({recipe:await localizeRecipeDetailAtomic(recipe,lang)});
+    if(isNiliStoredRecipe(recipe)){
+      const id=String(recipe.sourceId||recipe.id||"").replace(/^nili-/,"");
+      const raw=readApprovedRecipes().find(r=>String(r.id)===id&&r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted);
+      if(raw)recipe=mapNiliDiscoveryRecipe(raw);
+    }
+    const result=await localizeRecipeDetailAtomic(recipe,lang);
+    if(result._translationUnavailable||result._localizedLang!==lang)return res.status(503).json({error:"Selected language unavailable"});
+    return res.json({recipe:result});
   }catch(error){
     console.log("RECIPE DETAIL TRANSLATE FAILED:",error.message);
     return res.status(503).json({error:"Complete recipe translation failed"});
@@ -3032,6 +3083,7 @@ app.get("/public-recipe/:id",async(req,res)=>{
     }
 
     const localizedRecipe = await localizeRecipeDetailAtomic(recipe, lang);
+    if(localizedRecipe._translationUnavailable||localizedRecipe._localizedLang!==lang)return res.status(503).json({error:"Selected language unavailable"});
     return res.json({recipe:localizedRecipe});
   }catch(error){
     console.log("PUBLIC RECIPE LOAD FAILED:",error.message);
@@ -3198,6 +3250,19 @@ async function localizeDiscoveryRecipes(recipes, lang){
   return localizeRecipeCollection(recipes, lang);
 }
 
+// Refresh stale saved Nili list labels from current approved records, without detail generation.
+app.post("/public-recipe-labels",async(req,res)=>{
+  const lang=String(req.body?.lang||"en").toLowerCase();
+  if(!Object.hasOwn(PUBLIC_RECIPE_TITLE_FALLBACK,lang))return res.status(400).json({error:"Unsupported language"});
+  const ids=Array.isArray(req.body?.ids)?[...new Set(req.body.ids.map(id=>String(id).replace(/^nili-/,"")).filter(Boolean))].slice(0,30):[];
+  try{
+    const set=new Set(ids);
+    const rows=readApprovedRecipes().filter(r=>set.has(String(r.id))&&r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted).map(mapNiliDiscoveryRecipe);
+    const labels=await localizeFeaturedTitles(rows,lang);
+    res.set("Cache-Control","no-store");
+    return res.json({recipes:labels.map(r=>({id:r.id,sourceId:r.sourceId,title:r.title,_titleLocalized:r._titleLocalized,_localizedLang:lang,_detailsLocalized:false}))});
+  }catch{return res.status(503).json({error:"Selected language unavailable"});}
+});
 app.get("/world-recipe-options", (req,res) => {
   const recipes=readApprovedRecipes();
   const optionValues=selector=>[...new Set(recipes
@@ -3279,8 +3344,8 @@ app.post("/discover-recipes", async (req,res) => {
       if(featured){
         pagedNili=await attachMobileRecipeThumbnails(pagedNili);
       }
-      const localizedNili=featured && fast
-        ? pagedNili
+      const localizedNili=featured && (fast || req.body.titlesOnly===true)
+        ? await localizeFeaturedTitles(pagedNili,lang)
         : featured
           ? await localizeRecipeCollection(pagedNili,lang,{ includeDetails:false })
           : await localizeDiscoveryRecipes(pagedNili,lang);
@@ -3297,7 +3362,7 @@ app.post("/discover-recipes", async (req,res) => {
           fallbackMode:featured
             ? fast ? "nili-featured-fast" : "nili-featured"
             : otherCuisines ? "nili-other-cuisines" : "nili-only",
-          localized:!(featured && fast),
+          localized:true,
           sourceOrder:["nili_database"],
           catalogSize:readRecipeCatalog().length,
           offset,
@@ -9266,6 +9331,7 @@ app.post("/meal-plan",async(req,res)=>{
     }
 
     const localized=await localizeRecipeCollection(chosen,lang);
+    if(localized.some(r=>r._titleLocalized===false||r._previewLocalized===false||r._translationUnavailable))return res.status(503).json({error:"Selected language unavailable"});
     const plannedRecipes=localized.map(recipe=>{
       const originalServings=Number(recipe.servings || servings) || servings;
       const factor=servings/originalServings;
@@ -9291,6 +9357,7 @@ app.post("/meal-plan",async(req,res)=>{
     return res.json({
       success:true,
       planId:`NP-${Date.now().toString(36).toUpperCase()}`,
+      lang,
       days,
       servings,
       maxTime,

@@ -245,6 +245,8 @@ function applyLanguage(){
   $("backHome").querySelector("span").textContent=t.home;$("worldQuery").placeholder=t.ph;$("languageButton").innerHTML=languageButtonHtml(lang);
   if($("worldMobileLanguageButton")) $("worldMobileLanguageButton").innerHTML=languageButtonHtml(lang);
   localStorage.setItem("niliKitchenLangV2",lang);
+  localStorage.setItem("niliLang",lang);
+  localStorage.setItem("lang",lang);
   const side=sidebarCopy[lang]||sidebarCopy.en;
   [["worldScanTitle",0],["worldScanDesc",1],["worldGalleryText",2],["worldJoinTitle",4],["worldJoinDesc",5],["worldJoinButton",6]].forEach(([id,index])=>{if($(id))$(id).textContent=side[index]});
   if($("worldManualInput")) $("worldManualInput").placeholder=side[3];
@@ -274,14 +276,12 @@ async function changeWorldLanguage(nextLang){
   applyLanguage();
   initWorldMobileControls();
 
-  if(!recipes.length || !lastDiscoverPayload || worldLanguageRefreshInProgress){
-    return;
-  }
-
+  if(!lastDiscoverPayload)return;
+  const requestedLang=lang;
   worldLanguageRefreshInProgress=true;
   try{
     await loadWorldRecipes({...lastDiscoverPayload,lang});
-
+    if(lang!==requestedLang)return;
     if(detailWasOpen && previousRecipeId != null){
       const translatedIndex=recipes.findIndex(
         recipe=>String(recipe.id)===String(previousRecipeId)
@@ -396,6 +396,7 @@ function isNonAlcoholicRecipe(recipe){
 function recipeFlagImage(recipe){
   const raw=normalize([
     recipe?.cuisineKey,
+    recipe?._flagOrigin,
     recipe?.country,
     recipe?.cuisine,
     recipe?.category,
@@ -463,12 +464,16 @@ function approvedRecipeCardImageAttrs(recipe){
   return `src="${esc(src)}" onerror="this.onerror=null;this.remove()"`;
 }
 
+const worldRecipeFallbackTitle={tr:"Tarif",en:"Recipe",de:"Rezept",fr:"Recette",es:"Receta",pt:"Receita",ru:"Рецепт",ar:"وصفة",ja:"レシピ",zh:"食谱"};
+function worldRecipeLanguageReady(recipe){return recipe?._localizedLang===lang&&!recipe._translationUnavailable;}
 function renderResults(){
   const t=copy[lang],actions=resultActionCopy[lang]||resultActionCopy.en;$("resultsMeta").textContent=recipes.length?`${recipes.length} ${t.count}`:"";
   document.body.classList.toggle("wc-has-results",recipes.length>0);
   $("worldResults").innerHTML=recipes.map((recipe,index)=>{
-    const list=ingredientList(recipe);const preview=list.slice(0,5).map(ingredientText).filter(Boolean).join(" · ");
-    return `<article class="wc-recipe-card" data-index="${index}"><img class="wc-recipe-photo" ${recipeImageAttrs(recipe,index)} alt="${esc(recipe.title)}"><span class="wc-recipe-flag"><img ${recipeFlagAttrs(recipe)} alt=""></span><div class="wc-recipe-body"><h3>${esc(recipe.title)}</h3><div class="wc-meta"><span>⏱ ${recipe.readyInMinutes||30} ${t.minutes}</span>${recipe.servings?`<span>◉ ${recipe.servings} ${t.servings}</span>`:""}<span>${esc(recipe.cuisine||recipe.category||"")}</span></div><p class="wc-ingredients-preview">${esc(preview)}</p><button class="recipe-card-open-btn wc-recipe-open-btn" type="button"><span>${esc(actions.open)}</span><span aria-hidden="true">→</span></button></div></article>`;
+    const ready=worldRecipeLanguageReady(recipe);
+    const title=ready&&recipe._titleLocalized!==false?recipe.title:worldRecipeFallbackTitle[lang];
+    const list=ready&&recipe._previewLocalized!==false?ingredientList(recipe):[];const preview=list.slice(0,5).map(ingredientText).filter(Boolean).join(" · ");
+    return `<article class="wc-recipe-card" data-index="${index}"><img class="wc-recipe-photo" ${recipeImageAttrs(recipe,index)} alt="${esc(title)}"><span class="wc-recipe-flag"><img ${recipeFlagAttrs(recipe)} alt=""></span><div class="wc-recipe-body"><h3>${esc(title)}</h3><div class="wc-meta"><span>⏱ ${recipe.readyInMinutes||30} ${t.minutes}</span>${recipe.servings?`<span>◉ ${recipe.servings} ${t.servings}</span>`:""}<span>${esc(ready?(recipe.cuisine||recipe.category||""):"")}</span></div><p class="wc-ingredients-preview">${esc(preview)}</p><button class="recipe-card-open-btn wc-recipe-open-btn" type="button"><span>${esc(actions.open)}</span><span aria-hidden="true">→</span></button></div></article>`;
   }).join("");
   updateResultActions();
 }
@@ -545,9 +550,12 @@ async function fetchRecipesFromIngredients(ingredients){
     : data.recipes || data.results || data.meals || data.data || [];
 }
 
+let worldLanguageRequest=0;
 async function loadWorldRecipes(payload){
   const t=copy[lang];
-  const requestPayload={...payload};
+  const requestPayload={...payload,lang};
+  const requestId=++worldLanguageRequest;
+  lastDiscoverPayload={...requestPayload,offset:0};
   recipes=[];
   renderResults();
   document.body.classList.add("wc-has-results");
@@ -557,6 +565,7 @@ async function loadWorldRecipes(payload){
 
   try{
     const result=await fetchDiscoverRecipes(requestPayload);
+    if(requestId!==worldLanguageRequest||lang!==requestPayload.lang)return;
     recipes=(result.recipes||[]).filter(recipe=>!requestPayload.nonAlcoholic||isNonAlcoholicRecipe(recipe));
     lastDiscoverMeta=result.meta || {};
     lastDiscoverPayload={...requestPayload,offset:0};
@@ -572,9 +581,9 @@ async function loadWorldRecipes(payload){
     $("resultsSection").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(error){
     console.error(error);
-    setStatus(t.error,true);
+    if(requestId===worldLanguageRequest&&lang===requestPayload.lang)setStatus(t.error,true);
   }finally{
-    $("searchButton").disabled=false;
+    if(requestId===worldLanguageRequest)$("searchButton").disabled=false;
   }
 }
 
@@ -643,7 +652,8 @@ function getWeeklyCuratedSet(){
 }
 
 async function showWeeklyFeaturedRecipes(){
-  const t=copy[lang];
+  const t=copy[lang],requestedLang=lang,requestId=++worldLanguageRequest;
+  lastDiscoverPayload={query:"",cuisine:"",category:"",lang,limit:3,niliOnly:true,featured:true};
   recipes=[];
   renderResults();
   document.body.classList.add("wc-has-results");
@@ -663,6 +673,7 @@ async function showWeeklyFeaturedRecipes(){
       niliOnly:true,
       featured:true
     });
+    if(requestId!==worldLanguageRequest||lang!==requestedLang)return;
     recipes=(result.recipes||[]).slice(0,3);
     lastDiscoverMeta={...(result.meta||{}),hasMore:false};
     lastDiscoverPayload={query:"",cuisine:"",category:"",lang,limit:6,offset:0,niliOnly:true,featured:true};
@@ -685,7 +696,7 @@ async function loadSimilarWorldRecipes(){
 async function ensureWorldRecipeDetailLanguage(recipe){
   if(
     recipe?._localizedLang===String(lang || "en").toLowerCase() &&
-    recipe?._detailsLocalized===true
+    recipe?._detailsLocalized===true&&!recipe._translationUnavailable
   ) return recipe;
 
   const controller=new AbortController();
@@ -698,7 +709,7 @@ async function ensureWorldRecipeDetailLanguage(recipe){
       signal:controller.signal
     });
     const payload=await response.json();
-    if(!response.ok || !payload?.recipe){
+    if(!response.ok||!payload?.recipe||payload.recipe._translationUnavailable||payload.recipe._localizedLang!==lang){
       throw new Error(payload?.error || "Recipe translation failed");
     }
     return payload.recipe;
@@ -794,7 +805,7 @@ async function openRecipe(index){
   try{
     if(
       recipe?._localizedLang!==String(lang || "en").toLowerCase() ||
-      recipe?._detailsLocalized!==true
+      recipe?._detailsLocalized!==true||recipe?._translationUnavailable
     ){
       $("recipeFullPageBody").innerHTML=`<div class="recipe-page-empty"><h2>${esc(t.loading || "Loading recipe...")}</h2></div>`;
       $("recipeFullPage").setAttribute("aria-hidden","false");
@@ -804,6 +815,8 @@ async function openRecipe(index){
     }
   }catch(error){
     console.warn("WORLD RECIPE DETAIL LANGUAGE FALLBACK:",error);
+    $("recipeFullPageBody").innerHTML=`<div class="recipe-page-empty"><h2>${esc(t.error)}</h2><button type="button" onclick="closeModal()">${esc((resultActionCopy[lang]||resultActionCopy.en).previous)}</button></div>`;
+    return;
   }
   if(recipe.source==="nili_creator"){
     fetch(`${API_BASE}/creator-recipe-click/${encodeURIComponent(recipe.sourceId||recipe.id)}`,{method:"POST"}).catch(()=>{});
