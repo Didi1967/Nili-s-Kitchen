@@ -27,14 +27,19 @@ export function masterIndex(xlsx,workbook){
  }
  return {main:byName("Tarifler"),extra:byName("Ek İçerikler"),qc:byName("Kalite Kontrol"),transfer};
 }
-export function enrichApprovedCard(raw,index,source){
- if(raw.status!=="approved"||raw.publishEnabled===false||raw.deleted||raw.archived)return raw;
+export function matchingMasterRow(raw,index,source){
+ if(raw.status!=="approved"||raw.publishEnabled===false||raw.deleted||raw.archived)return null;
  const id=str(raw.importRecipeId),key=str(raw.id||raw.systemKey);
  const main=index.main.get(id),extra=index.extra.get(id),qc=index.qc.get(id),tr=index.transfer.get(id);
- if(!key||!main||!extra||!qc||!tr||str(tr[1])!==key||norm(tr[14])!=="evet")return raw;
- if(!["onay","onayli","onaylandi","approved"].includes(norm(qc["Editör Kararı"])))return raw;
+ if(!key||!main||!extra||!qc||!tr||str(tr[1])!==key||norm(tr[14])!=="evet")return null;
  const content=v=>str(v).replace(/\r\n/g,"\n");
- if(!source.name||!source.ingredients||!source.steps||content(tr[2])!==content(source.name)||content(tr[8])!==content(source.ingredients)||content(tr[9])!==content(source.steps))return raw;
+ if(!source.name||!source.ingredients||!source.steps||content(tr[2])!==content(source.name)||content(tr[8])!==content(source.ingredients)||content(tr[9])!==content(source.steps))return null;
+ return {main,extra,qc,decision:norm(qc["Editör Kararı"])};
+}
+export function enrichApprovedCard(raw,index,source){
+ const match=matchingMasterRow(raw,index,source);
+ if(!match||!["onay","onayli","onaylandi","approved"].includes(match.decision))return raw;
+ const {main,extra}=match;
  const out={...raw};
  const fields={difficulty:main["Zorluk"],allergens:main["Alerjen"]||main["Alerjenler"],servingSuggestion:extra["Servis Önerisi"],sourceUrl:main["Kaynak URL"],verificationSource:extra["Doğrulama Kaynağı"]};
  for(const [k,v] of Object.entries(fields)){
