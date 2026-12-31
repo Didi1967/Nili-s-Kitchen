@@ -139,12 +139,19 @@ function normalizeGermanKadayif(source,translated,lang) {
       if (targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`step ${index + 1} is not in ${targetLang} script`);
     });
     const sourceWhole=[source.adminTitleTr,source.title,source.adminIngredientsTr,source.ingredients,source.adminInstructionsTr,source.instructions].join(" ").toLocaleLowerCase("tr-TR");
-    const translatedWhole=[localizedRecipe?.title,...localizedIngredients,...localizedSteps].join(" ");
+    const translatedWhole=[
+      stripConventionalBaconMeat(sourceIngredients.find(isConventionalBacon)||sourceTitle,localizedRecipe?.title,targetLang),
+      ...localizedIngredients.map((line,i)=>stripConventionalBaconMeat(sourceIngredients[i],line,targetLang)),
+      ...localizedSteps.map((line,i)=>stripConventionalBaconMeat(sourceSteps[i],line,targetLang))
+    ].join(" ");
     const sourceNamesSpecificMeat=/\b(?:kuzu|koyun|dana|sığır|tavuk|hindi|domuz)\b/iu.test(sourceWhole);
     const meatCheckText = targetLang === "ja" && /\brom\b/iu.test(sourceWhole)
       ? translatedWhole.replace(/ラム(?!肉)(?:酒|エッセンス|フレーバー)?/gu, "")
       : translatedWhole;
-    if(!sourceNamesSpecificMeat && inventedMeat[targetLang]?.test(targetLang === "ja" ? meatCheckText.replace(/ガラム[\s・]*マサラ/gu, "") : meatCheckText)) issues.push("translation invents a meat type");
+    if(!sourceNamesSpecificMeat){
+      const matched=(targetLang === "ja" ? meatCheckText.replace(/ガラム[\s・]*マサラ/gu, "") : meatCheckText).match(inventedMeat[targetLang] || /(?!) /);
+      if(matched)issues.push("translation invents a meat type ["+matched[0]+"]");
+    }
     // A localized CJK title may legitimately retain an internationally known
     // romanized dish name (for example Yum Woon Sen) beside its CJK description.
     // Line 114 already guarantees that the target script itself is present.
@@ -234,4 +241,28 @@ function cornFlourRule(source,lang) {
     ja:/コーン(?:ミール|フラワー)|とうもろこし(?:の)?粉|トウモロコシ(?:の)?粉/iu,
     zh:/玉米(?:面|麵|粉)/u
   }[lang]||null;
+}
+
+// Plain bacon/jambon conventionally names a cured pork product. Only permit
+// its explicit meat word when directly part of a translated bacon/ham phrase
+// and the aligned source line actually refers to bacon or jambon.
+function isConventionalBacon(source) {
+  const line=String(source||"");
+  return /(?<![\p{L}])(?:bacon|jambon)(?:u|un|a|la|ları|larını|dan)?(?![\p{L}])/iu.test(line)&&!/(?:hindi|tavuk|dana|sığır|kuzu|koyun|bitkisel|vegan|vejetaryen)/iu.test(line);
+}
+function stripConventionalBaconMeat(source,translated,lang) {
+  const line=String(translated||"");
+  if(!isConventionalBacon(source))return line;
+  const patterns={
+    en:/\b(?:pork (?:bacon|ham)|(?:bacon|ham) (?:made )?from pork|cured pork belly)\b/giu,
+    de:/Schweine(?:speck|schinken)/giu,
+    fr:/\b(?:lard|jambon|bacon) de porc\b/giu,
+    es:/\b(?:tocino|panceta|jamón|beicon|bacon) de cerdo\b/giu,
+    pt:/\b(?:bacon|presunto|toucinho) de porco\b/giu,
+    ru:/свин\S*\s+(?:грудинк\S*|бекон\S*|ветчин\S*)/giu,
+    ar:/لحم\s+(?:ال)?خنزير\s+(?:ال)?(?:مقدد|مدخن|مملح)|(?:بيكون|باكون|جامبون)\s+(?:من\s+)?لحم\s+(?:ال)?خنزير/gu,
+    ja:/豚肉(?:の)?(?:ベーコン|ハム)/gu,
+    zh:/[猪豬]肉(?:培根|火腿)|(?:培根|火腿)[（(][猪豬]肉[)）]/gu
+  };
+  return patterns[lang]?line.replace(patterns[lang],""):line;
 }

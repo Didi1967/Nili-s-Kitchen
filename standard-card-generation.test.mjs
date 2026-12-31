@@ -81,3 +81,17 @@ test("Arepa cornmeal validates in all nine translated languages; wrong grain sta
  const plain={...source,ingredients:["2 su bardağı un"]};
  assert.match(translationIssues(plain,{title:"Arepa",ingredients:["2 cups cornmeal"],steps:["Mix."]},"en").join(),/mistranslates flour/);
 });
+
+test("Quiche Lorraine Arabic cured bacon is valid; unrelated or invented meat remains blocked",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Quiche Lorraine",ingredients:["200 g bacon/jambon","3 yumurta"],steps:["Baconu tavada hafif çıtırlaştırın.","Yumurtaları çırpın."]};
+ const correct={title:"كيش لورين",ingredients:["200 غ من لحم الخنزير المقدد","3 بيضات"],steps:["حمّر لحم الخنزير المقدد قليلاً في المقلاة.","اخفق البيض."]};
+ assert.deepEqual(translationIssues(src,correct,"ar"),[]);
+ for(const bad of [
+ {...correct,ingredients:["200 غ من لحم خنزير","3 بيضات"]},
+ {...correct,ingredients:["200 غ من لحم الخنزير المقدد والدجاج","3 بيضات"]},
+ {...correct,steps:[correct.steps[0],"اخفق البيض وأضف لحم الخنزير."]},
+ ])assert.match(translationIssues(src,bad,"ar").join(),/invents a meat type/);
+ const plain={title:"Tarif",ingredients:["200 g kıyma"],steps:["Pişirin."]};
+ assert.match(translationIssues(plain,{title:"وصفة",ingredients:["200 غ لحم الخنزير المقدد"],steps:["اطبخ."]},"ar").join(),/invents a meat type/);
+});
