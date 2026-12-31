@@ -70,21 +70,7 @@ function recipeImageAttrs(recipe, index = 0) {
   return `src="${escapeHtml(src)}" data-fallbacks="${escapeHtml(JSON.stringify(retryList))}" onerror="${escapeHtml(onError)}"`;
 }
 
-function getRecipeCardImageCandidates(recipe) {
-  const cardUrls = recipe?.recipeCardUrls && typeof recipe.recipeCardUrls === "object"
-    ? recipe.recipeCardUrls
-    : {};
-  const cardStatuses = recipe?.recipeCardStatuses && typeof recipe.recipeCardStatuses === "object"
-    ? recipe.recipeCardStatuses
-    : {};
-  const language = String(currentLang || "en").toLowerCase();
-  const englishCard = resolveRecipeImageUrl(cardUrls.en);
-  const values = [
-    cardStatuses[language] === "approved" ? cardUrls[language] : "",
-    cardStatuses.en === "approved" ? englishCard : ""
-  ];
-  return [...new Set(values.map(resolveRecipeImageUrl).filter(Boolean))];
-}
+function getRecipeCardImageCandidates(_recipe) { return []; }
 
 function recipeCardImageAttrs(recipe) {
   const candidates = getRecipeCardImageCandidates(recipe);
