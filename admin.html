@@ -1035,6 +1035,7 @@ body {
           </div>
         </div>
         <div class="approved-row-actions" style="margin:12px 0">
+          <button id="pageStandardGenerate" class="primary" type="button" onclick="startStandardGeneration(approvedRecipeCache.map(r=>String(r.id)),selectedRecipeCardLanguages())">Bu sayfanın kartlarını üret (en fazla 500)</button>
           <button id="newStandardGenerate" class="primary" type="button" onclick="startStandardGeneration([...selectedRecipeCardIds],selectedRecipeCardLanguages())" disabled>Seçili kartları üret</button>
           <button type="button" onclick="openStandardGeneration()">Üretim ve onay durumu</button>
         </div>
@@ -1664,14 +1665,14 @@ let standardStartBusy=false;
 async function startStandardGeneration(ids,languages){
  if(standardStartBusy)return;
  if(!ids.length||!languages.length){alert("Yemek ve dil seç.");return}
- if(ids.length*languages.length>100){alert("Her seferinde en fazla 100 kart seç.");return}
+ if(ids.length*languages.length>500){alert("Her seferinde en fazla 500 kart seç.");return}
  standardStartBusy=true;updateSelectedRecipeCardCount();
  try{
   const base=API_BASE+"/admin/standard-generation",opts={method:"POST",headers:{"Content-Type":"application/json"}};
   const r=await adminFetch(base+"/plan",{...opts,body:JSON.stringify({ids,languages})}),p=await r.json();
   if(!r.ok||!p.success)throw Error(p.error||"Ön kontrol başarısız");
   if(!p.count){alert("Yeni kart yok. "+p.skipped+" aktif, "+p.blocked+" uygun değil.");return}
-  if(!confirm(p.count+" kart · "+p.calls+" çeviri isteği · "+p.skipped+" aktif atlanacak · "+p.blocked+" uygun değil. Pilot fiyat tahmini: $"+p.estimate.toFixed(4)+". Üretim başlasın mı?"))return;
+  if(!confirm(p.count+" kart · "+p.calls+" çeviri isteği · "+p.skipped+" aktif atlanacak · "+p.blocked+" uygun değil. İlk deneme üst tahmini: $"+Number(p.initialEstimate??p.estimate).toFixed(4)+". Bir kalite düzeltmesi dahil tahmini azami: $"+p.estimate.toFixed(4)+". Üretim başlasın mı?"))return;
   const q=await adminFetch(base+"/start",{...opts,body:JSON.stringify({ids,languages,token:p.token,confirm:true})}),d=await q.json();if(!q.ok||!d.success)throw Error(d.error||"Üretim başlatılamadı");
   selectedRecipeCardIds.clear();loadApprovedRecipeManager(approvedRecipePage);openStandardGeneration();
  }catch(e){alert(e.message)}

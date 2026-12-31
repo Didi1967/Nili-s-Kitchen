@@ -2,17 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import {createHash,randomUUID} from "node:crypto";
 import {CARD_LABELS,STANDARD_CARD_VERSION,sourceText,semanticRevision,standardActive,translationRevision,canonicalPilotTranslation,checkedPilotTranslation,buildStandardCard} from "./standard-recipe-card.mjs";
-const MODEL="gpt-6-luna",MAX_OUTPUT=3500,LIMIT=100,BUDGET=0.30;
+const MODEL="gpt-6-luna",MAX_OUTPUT=3500,LIMIT=500,BUDGET=1.50;
 const langs={tr:"Turkish",en:"English",de:"German",fr:"French",es:"Spanish",pt:"Portuguese",ru:"Russian",ar:"Arabic",ja:"Japanese",zh:"Simplified Chinese"};
 const text=v=>String(v??"").trim();
 const digest=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const cost=(a,b)=>(a*.10+b*.50)/1e6; // pilot estimate, not a live price guarantee
 const source=r=>({...sourceText(r),country:text(r.country||r.cuisine),category:text(r.category||r.dishType||r.type),region:text(r.region||r.relatedCountryRegion)});
 const published=r=>r.status==="approved"&&r.publishEnabled!==false&&!r.deleted&&!r.archived;
-const body=(src,lang)=>({model:MODEL,reasoning_effort:"none",max_completion_tokens:MAX_OUTPUT,response_format:{type:"json_object"},messages:[{role:"system",content:"Translate the Turkish culinary recipe to "+langs[lang]+". Return ONLY a JSON object with title, ingredients (array), steps (array), country, category, region. Keep ingredients and steps in exactly the same order and count. Preserve quantities, fractions, units, cooking times, alternatives, ingredients, preparations and food identity exactly. Never add an ingredient, infer meat or allergens, or omit any source detail. Use a descriptive translated title. Translate every field, not just the title. Turkish un means flour; bulgur is never flour; yenibahar is allspice; kıyma means generic minced meat; et suyu means meat broth; kimyon is cumin; nişasta is starch; galeta unu is breadcrumbs."},{role:"user",content:JSON.stringify(src)}]});
+const body=(src,lang,feedback="")=>({model:MODEL,reasoning_effort:"none",max_completion_tokens:MAX_OUTPUT,response_format:{type:"json_object"},messages:[{role:"system",content:"Translate the Turkish culinary recipe to "+langs[lang]+". Return ONLY a JSON object with title, ingredients (array), steps (array), country, category, region. Keep ingredients and steps in exactly the same order and count. Preserve quantities, fractions, units, cooking times, alternatives, ingredients, preparations and food identity exactly. Never add an ingredient, infer meat or allergens, or omit any source detail. Use a descriptive translated title. Translate every field, not just the title. Turkish un means flour; bulgur is never flour; yenibahar is allspice; kıyma means generic minced meat; et suyu means meat broth; kimyon is cumin; nişasta is starch; galeta unu is breadcrumbs."},{role:"user",content:JSON.stringify(src)}]});
 const upper=p=>cost(Buffer.byteLength(JSON.stringify(p))+256,MAX_OUTPUT);
 export function planStandardGeneration(recipes,ids,languages,photo){
- if(!Array.isArray(ids)||!Array.isArray(languages)||!ids.length||!languages.length||ids.length*languages.length>LIMIT||new Set(ids).size!==ids.length||new Set(languages).size!==languages.length||languages.some(l=>!Object.hasOwn(langs,l))||ids.some(id=>typeof id!=="string"||!id))throw Error("1–100 kartlık geçerli bir seçim yapın.");
+ if(!Array.isArray(ids)||!Array.isArray(languages)||!ids.length||!languages.length||ids.length*languages.length>LIMIT||new Set(ids).size!==ids.length||new Set(languages).size!==languages.length||languages.some(l=>!Object.hasOwn(langs,l))||ids.some(id=>typeof id!=="string"||!id))throw Error("1–500 kartlık geçerli bir seçim yapın.");
  const tasks=[];let skipped=0,blocked=0;
  for(const id of ids){
   const matches=recipes.filter(r=>String(r.id)===id),r=matches[0];
@@ -22,12 +22,13 @@ export function planStandardGeneration(recipes,ids,languages,photo){
   for(const lang of languages){
    if(standardActive(r,lang)){skipped++;continue}
    const payload=lang==="tr"?null:body(src,lang);
-   tasks.push({id,displayId:r.importRecipeId||id,title:src.title,lang,revision:semanticRevision(r),upper:payload?upper(payload):0});
+   tasks.push({id,displayId:r.importRecipeId||id,title:src.title,lang,revision:semanticRevision(r),upper:payload?upper(payload):0,retryUpper:payload?upper(body(src,lang,"X".repeat(3600))):0});
   }
  }
- const estimate=tasks.reduce((n,t)=>n+t.upper,0);
- if(estimate>BUDGET)throw Error("Parti tahmini 0,30 USD sınırını aşıyor; daha az kart seçin.");
- return {tasks,skipped,blocked,estimate,token:digest(tasks),calls:tasks.filter(t=>t.lang!=="tr").length};
+ const initialEstimate=tasks.reduce((n,t)=>n+t.upper,0);
+ if(initialEstimate>BUDGET)throw Error("Parti tahmini 1,50 USD sınırını aşıyor; daha az kart seçin.");
+ const estimate=Math.min(BUDGET,initialEstimate+tasks.reduce((n,t)=>n+t.retryUpper,0));
+ return {tasks,skipped,blocked,estimate,initialEstimate,token:digest(tasks),calls:tasks.filter(t=>t.lang!=="tr").length};
 }
 function atomic(file,value){
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
@@ -50,7 +51,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
    state=JSON.parse(fs.readFileSync(file,"utf8"));
    if(!state||!Array.isArray(state.jobs))throw Error("Geçersiz üretim dosyası");
    if(state.status==="running"){
-    for(const j of state.jobs)if(["running","queued"].includes(j.status)){if(j.status==="running")state.reserve=(state.reserve||0)+j.upper;j.status="interrupted";}
+    for(const j of state.jobs)if(["running","queued"].includes(j.status)){if(j.status==="running")state.reserve=(state.reserve||0)+(j.attemptUpper??j.upper);j.status="interrupted";}
     state.status="interrupted";save();
    }
   }
@@ -63,37 +64,57 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
   try{
    for(const j of state.jobs){
     if(j.status!=="queued")continue;
-    if(state.stop||state.spent+(state.reserve||0)+j.upper>BUDGET){j.status="cancelled";save();continue}
+    if(state.stop||state.spent+(state.reserve||0)+j.upper>state.estimate){j.status="cancelled";save();continue}
     const raw=getRaw(j.id);
     if(!raw||standardActive(raw,j.lang)||semanticRevision(raw)!==j.revision||!photo(raw)){j.status="blocked";j.error="Tarif veya kart durumu değişti.";save();continue}
     const src=source(raw);
     j.status="running";save();
-    let v=src;
-    if(j.lang!=="tr"){
-     let reply;
+    let feedback="";
+    for(let attempt=1;attempt<=(j.lang==="tr"?1:2);attempt++){
+     const budget=state.estimate;
+     const limit=attempt===1?j.upper:j.retryUpper;
+     if(attempt===2){
+      const future=state.jobs.filter(x=>x.status==="queued").reduce((n,x)=>n+x.upper,0);
+      if(state.stop||state.spent+(state.reserve||0)+future+limit>budget)break;
+     }
+     j.attempts=attempt;let v=src;
+     if(j.lang!=="tr"){
+      let reply;
+      try{
+       const payload=body(src,j.lang,feedback);
+       if(upper(payload)>limit){j.status="failed";j.error="Düzeltme tahmini bütçeyi aşıyor.";break;}
+       j.status="running";j.attemptUpper=limit;save();
+       reply=await request(payload,key());
+       const u=reply.usage;
+       if(!Number.isInteger(u?.prompt_tokens)||!Number.isInteger(u?.completion_tokens)||u.prompt_tokens<0||u.completion_tokens<0)throw Error("Kullanım bilgisi yok");
+       state.spent+=cost(u.prompt_tokens,u.completion_tokens);
+      }catch(e){state.reserve=(state.reserve||0)+limit;j.status="failed";j.error="API isteği belirsiz/başarısız; otomatik tekrar yok.";state.stop=true;break}
+      try{if(reply.finish!=="stop")throw Error("Eksik model yanıtı");v=JSON.parse(reply.content)}
+      catch(e){j.status="failed";j.error="Model yanıtı geçersiz.";feedback=j.error;save();continue}
+     }
      try{
-      reply=await request(body(src,j.lang),key());
-      const u=reply.usage;
-      if(!Number.isInteger(u?.prompt_tokens)||!Number.isInteger(u?.completion_tokens)||u.prompt_tokens<0||u.completion_tokens<0)throw Error("Kullanım bilgisi yok");
-      state.spent+=cost(u.prompt_tokens,u.completion_tokens);
-     }catch(e){state.reserve=(state.reserve||0)+j.upper;j.status="failed";j.error="API isteği belirsiz/başarısız; otomatik tekrar yok.";state.stop=true;save();continue}
-     try{if(reply.finish!=="stop")throw Error("Eksik model yanıtı");v=JSON.parse(reply.content)}
-     catch(e){j.status="failed";j.error="Model yanıtı geçersiz.";save();continue}
+      const translation=canonicalPilotTranslation(v);
+      if(translation.ingredients.length!==src.ingredients.length||translation.steps.length!==src.steps.length)throw Error("Malzeme/adım sayısı uyuşmuyor: "+src.ingredients.length+"/"+translation.ingredients.length+" malzeme; "+src.steps.length+"/"+translation.steps.length+" adım");
+      const record={version:STANDARD_CARD_VERSION,translationSource:"generated",semanticRevision:j.revision,translationRevision:translationRevision(translation),pilotTranslation:translation};
+      // Keep existing validator and publication gate; report the exact diagnostic.
+      const issues=validate(src,canonicalPilotTranslation(translation),j.lang);
+      if(issues.length)throw Error(issues.join("; "));
+      checkedPilotTranslation(raw,j.lang,record,validate);
+      j.record=record;j.status="ready";delete j.error;break;
+     }catch(e){
+      j.status="failed";
+      j.error="Çeviri kalite kontrolü: "+String(e?.message||"Bilinmeyen hata").replace(/[\r\n]+/g," ").slice(0,600);
+      feedback=j.error;save();
+     }
     }
-    try{
-     const translation=canonicalPilotTranslation(v);
-     const record={version:STANDARD_CARD_VERSION,translationSource:"generated",semanticRevision:j.revision,translationRevision:translationRevision(translation),pilotTranslation:translation};
-     checkedPilotTranslation(raw,j.lang,record,validate);
-     j.record=record;j.status="ready";
-    }catch(e){j.status="failed";j.error="Çeviri kalite kontrolü geçemedi."}
     save();
    }
    state.status=state.stop?"stopped":"finished";save();
-  }catch{if(state){state.status="interrupted";for(const j of state.jobs)if(["queued","running"].includes(j.status)){if(j.status==="running")state.reserve=(state.reserve||0)+j.upper;j.status="interrupted";}try{save()}catch{}}}
+  }catch{if(state){state.status="interrupted";for(const j of state.jobs)if(["queued","running"].includes(j.status)){if(j.status==="running")state.reserve=(state.reserve||0)+(j.attemptUpper??j.upper);j.status="interrupted";}try{save()}catch{}}}
   finally{working=false;}
  };
  app.post("/admin/standard-generation/plan",requireAdmin,(req,res)=>{
-  try{const p=planStandardGeneration(readRecipes(),req.body?.ids,req.body?.languages,photo);return res.json({success:true,count:p.tasks.length,skipped:p.skipped,blocked:p.blocked,estimate:p.estimate,token:p.token,calls:p.calls,model:MODEL});}
+  try{const p=planStandardGeneration(readRecipes(),req.body?.ids,req.body?.languages,photo);return res.json({success:true,count:p.tasks.length,skipped:p.skipped,blocked:p.blocked,estimate:p.estimate,initialEstimate:p.initialEstimate,token:p.token,calls:p.calls,model:MODEL});}
   catch(e){return fail(res,409,e.message)}
  });
  app.post("/admin/standard-generation/start",requireAdmin,(req,res)=>{
