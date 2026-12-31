@@ -256,3 +256,10 @@
 - Follow-up NK-000056 Quiche Lorraine Arabic reported invented meat. Dec 29 catalogue has bacon/jambon and bacon steps; exact rejected translation not available. Narrow aligned-source exception for conventional cured pork bacon/ham phrases only, across nine target languages; reject fresh pork or another invented species. Diagnostic includes detected meat term, prompt retains specific alternatives. 64/64 tests passed. Included in still-unapproved PR #50, no paid calls.
 
 - Follow-up NK-000068 Döner Kebab EN/DE/FR/PT false positive with exact dish name and lavaş in ingredient/step. Source-aligned name exceptions include lavaş/pide, Döner Kebab, İskender Kebap; untranslated surrounding Turkish prose and missing target scripts still fail. Prompt retains proper names. 65/65 tests passed; included in pending #50.
+
+
+## 2026-12-31 — Admin çeviri düzeltme arşivi (candidate)
+- Mevcut eksik kart bilgileri inceleme ekranına QA hataları ve çeviri düzenleme eklendi. Önizleme ve açık onayla yalnız eksik dil etkinleşir; manuel işlem sıfır ücretli çağrı.
+- Hatayı yemek/ID/malzeme/dil üzerinden filtrele, en fazla 500 kesin yemek-dil çiftini seç; mevcut maliyet ve kalite kontrolleri korunur. Terimler onaylı sözlükte tutulur, yeni çevirilerde rehberdir; kontrolü atlamaz.
+- Son parti ve bundan sonraki arşiv saklanır; daha önce üzerine yazılmış partiler otomatik kurtarılamaz. Özel üretim dizininde .qa.json; mevcut aktif kartlar korunur.
+- Yerel 68/68 test geçti, kurulumda #50 tabanı ve geri dönüş kontrolü. Canlıya henüz uygulanmadı.

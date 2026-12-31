@@ -115,3 +115,44 @@ test("Döner name and lavaş are preserved only where present in source; unlocal
  assert.match(translationIssues(src,{title:"Döner Kebab",ingredients:["лавaш, помидоры, лук"],steps:["Подавайте с рисом."]},"ru").join(),/title is not in ru script/);
  assert.deepEqual(translationIssues({...src,title:"İskender Kebap"},{title:"İskender Kebap",ingredients:["Lavash/pita bread, tomatoes, onion"],steps:["Serve with rice."]},"en"),[]);
 });
+
+test("exact failed pairs, glossary and archived failures survive a new batch",async()=>{
+ const t=setup({alwaysFail:true});try{
+ const base="/admin/standard-generation", b={ids:["recipe"],languages:["en","fr"]};
+ const start=async body=>{const plan=(await t.call("post",base+"/plan",body)).data;assert.ok(plan.success);assert.equal((await t.call("post",base+"/start",{...body,token:plan.token,confirm:true})).code,200);return t.wait()};
+ await start(b);
+ assert.equal((await t.call("get",base+"/qa")).data.total,2);
+ assert.equal((await t.call("post",base+"/qa/glossary",{action:"save",lang:"en",source:"un",target:"flour"})).code,409);
+ assert.equal((await t.call("post",base+"/qa/glossary",{action:"save",lang:"en",source:"un",target:"flour",confirm:true})).code,200);
+ const before=t.paid();const batch=await start({pairs:[{id:"recipe",lang:"en"}]});
+ assert.equal(batch.jobs.length,1);assert.equal(batch.jobs[0].lang,"en");assert.equal(t.paid()-before,2);
+ assert.deepEqual(JSON.parse(t.requests[before].messages[1].content).approvedTerms,[{source:"un",target:"flour"}]);
+ assert.equal(batch.jobs[0].status,"failed");
+ const rows=(await t.call("get",base+"/qa")).data.rows;assert.equal(rows.length,2);assert.ok(rows.some(r=>r.lang==="fr"));
+ assert.equal((await t.call("post",base+"/plan",{pairs:[{id:"recipe",lang:"ja"}]})).code,409);
+ }finally{t.cleanup()}
+});
+test("manual translation correction must pass QA and explicit approval; no paid call or other language change",async()=>{
+ const t=setup({alwaysFail:true});try{
+ const base="/admin/standard-generation",b={ids:["recipe"],languages:["en"]};
+ const p=(await t.call("post",base+"/plan",b)).data;
+ await t.call("post",base+"/start",{...b,token:p.token,confirm:true});await t.wait();
+ const paid=t.paid(),before=t.recipes()[0].standardCardLanguages.de;
+ const d=await t.call("get",base+"/qa/:id/:lang",{}, {id:"recipe",lang:"en"});assert.equal(d.data.row.candidate.title,"BAD");
+ const translation={title:"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""};
+ assert.equal((await t.call("post",base+"/qa/preview",{id:"recipe",lang:"en",translation:{...translation,title:"BAD"}})).code,409);
+ const preview=await t.call("post",base+"/qa/preview",{id:"recipe",lang:"en",translation});assert.equal(preview.code,200,JSON.stringify(preview.data));
+ assert.equal(t.writes(),0);
+ assert.equal((await t.call("post",base+"/qa/approve",{token:preview.data.token})).code,409);
+ assert.equal((await t.call("post",base+"/qa/approve",{token:preview.data.token,confirm:true})).code,200);
+ assert.equal(t.paid(),paid);assert.equal(t.writes(),1);assert.deepEqual(t.recipes()[0].standardCardLanguages.de,before);
+ assert.equal((await t.call("get",base+"/qa")).data.total,0);
+ assert.equal((await t.call("get",base+"/qa",{},{},{all:"1"})).data.rows[0].status,"resolved");
+ }finally{t.cleanup()}
+});
+test("exact selections do not create cross products and terms match whole words",()=>{
+ const rows=[raw(),{...raw(),id:"two",adminIngredientsTr:"100 g bulgur"}];
+ const p=planStandardGeneration(rows,null,null,r=>r.image,[{id:"recipe",lang:"en"},{id:"two",lang:"fr"}],[{lang:"en",source:"un",target:"flour"},{lang:"fr",source:"bul",target:"wrong"}]);
+ assert.equal(p.tasks.length,2);assert.equal(p.tasks[0].guidance.length,1);assert.deepEqual(p.tasks[1].guidance,[]);
+ assert.throws(()=>planStandardGeneration(rows,null,null,r=>r.image,[{id:"recipe",lang:"en"},{id:"recipe",lang:"en"}]));
+});
