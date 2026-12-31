@@ -149,7 +149,7 @@ def main():
  with tempfile.TemporaryDirectory(prefix="nili-standard-stage-") as td:
   stage=Path(td);stage_files(stage,args.ref)
   print("PAYLOAD HASH / 39 TESTS: OK",flush=True)
-  scan_catalogue(stage)
+  scan_pilot(stage)
   if not args.apply:
    print("PRECHECK OK — no live changes");return
   if inspect()!=live:fail("Live version changed during precheck")
