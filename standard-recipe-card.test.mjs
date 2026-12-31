@@ -6,10 +6,10 @@ const localized=(raw,lang)=>({...raw,_localizedLang:lang,_detailsLocalized:true,
 const steps=r=>r.steps;
 const validate=()=>[];
 test("both ingredients, steps, source and only standard content present",()=>{
- const raw={...sample(),tip:"PRIVATE PREMIUM TIP",allergens:"PRIVATE ALLERGEN",storageSuggestion:"PRIVATE STORAGE",cultureOrigin:"PRIVATE CULTURE"};
+ const raw={...sample(),tip:"PRIVATE PREMIUM TIP",allergens:"Süt",storageSuggestion:"PRIVATE STORAGE",cultureOrigin:"PRIVATE CULTURE"};
  const html=buildStandardCard({raw,localized:{...sourceText(raw),category:"Tatlı"},lang:"tr",photo:raw.image,assetBase:"https://api.example.com",flag:"/flags/tr.svg",countryLabel:"Türkiye"});
  for(const t of ["300 g","un","2 adet","yumurta","Birleştir.","Pişir.","2 saat","4 kişi","https://example.com/recipe","Tarifler hayat bulur","nk-std-scroll"])assert.ok(html.includes(t),t);
- assert.ok(!html.includes("PRIVATE"));
+ assert.ok(!html.includes("PRIVATE")); assert.match(html,/class="nk-std-extra"/); assert.match(html,/Süt/);
  assert.ok(html.includes("https://api.example.com/standard-card-logo.png"));
  assert.ok(!html.includes("undefined"));
 });

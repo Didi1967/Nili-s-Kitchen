@@ -34,7 +34,7 @@ export function semanticRevision(raw) {
  return digest({...sourceText(raw),country:clean(raw.country||raw.cuisine),category:clean(raw.category||raw.dishType||raw.type),originalTitle:clean(raw.originalTitle||raw.originalName),region:clean(raw.region||raw.relatedCountryRegion)});
 }
 export function fullRevision(raw,photo) {
- return digest({semantic:semanticRevision(raw),photo,servings:raw.servings,prep:raw.prepTimeText||raw.prepTime,cook:raw.cookTimeText||raw.cookTime,passive:raw.passiveTimeText,source:raw.verificationSource||raw.sourceUrl});
+ return digest({semantic:semanticRevision(raw),photo,servings:raw.servings,prep:raw.prepTimeText||raw.prepTime,cook:raw.cookTimeText||raw.cookTime,passive:raw.passiveTimeText,difficulty:raw.difficulty,servingSuggestion:raw.servingSuggestion,allergens:raw.allergens,caloriesPerServing:raw.caloriesPerServing??raw.kcalPerServing,source:raw.sourceUrl||raw.verificationSource});
 }
 export const translationRevision=localized=>digest(localized);
 export const standardActive=(raw,lang)=>validLang(lang)&&raw?.standardCardLanguages?.[lang]?.version===STANDARD_CARD_VERSION;
@@ -70,6 +70,51 @@ function displayDuration(value,labels) {
 function servings(value,labels) {
  const m=clean(value).match(/^\s*(\d+(?:\s*[-–]\s*\d+)?)(?:\s|$)/);return m?m[1]+" "+labels[11]:"";
 }
+const DIFFICULTY_LABELS=Object.freeze({
+ tr:["Zorluk","Kolay","Orta","Zor"],en:["Difficulty","Easy","Medium","Hard"],de:["Schwierigkeit","Einfach","Mittel","Schwer"],fr:["Difficulté","Facile","Moyen","Difficile"],es:["Dificultad","Fácil","Media","Difícil"],pt:["Dificuldade","Fácil","Média","Difícil"],ru:["Сложность","Легко","Средне","Сложно"],ar:["الصعوبة","سهل","متوسط","صعب"],ja:["難易度","簡単","普通","難しい"],zh:["难度","简单","中等","困难"]
+});
+function displayDifficulty(value,lang){
+ const k=clean(value).toLowerCase().normalize("NFD").replace(/\p{M}/gu,"");
+ const levels=[["kolay","easy","simple"],["orta","medium","moderate","intermediate"],["zor","hard","difficult","advanced"]];
+ const i=levels.findIndex(group=>group.includes(k));
+ return i<0?"—":DIFFICULTY_LABELS[lang][i+1];
+}
+const EXTRA_LABELS=Object.freeze({
+ tr:["Servis önerisi","Diğer bilgiler","Alerjenler","Kalori / porsiyon","Toplam süre","Sıcaklık","Orijinal kayıt (TR)"],
+ en:["Serving suggestion","Other information","Allergens","Calories / serving","Total time","Temperature","Original record (TR)"],
+ de:["Serviervorschlag","Weitere Informationen","Allergene","Kalorien / Portion","Gesamtzeit","Temperatur","Originalangabe (TR)"],
+ fr:["Suggestion de service","Autres informations","Allergènes","Calories / portion","Temps total","Température","Donnée originale (TR)"],
+ es:["Sugerencia de servicio","Otros datos","Alérgenos","Calorías / porción","Tiempo total","Temperatura","Dato original (TR)"],
+ pt:["Sugestão de serviço","Outras informações","Alérgenos","Calorias / porção","Tempo total","Temperatura","Dado original (TR)"],
+ ru:["Рекомендация по подаче","Дополнительная информация","Аллергены","Калории / порция","Общее время","Температура","Исходные данные (TR)"],
+ ar:["اقتراح التقديم","معلومات أخرى","مسببات الحساسية","السعرات لكل حصة","الوقت الإجمالي","الحرارة","السجل الأصلي (TR)"],
+ ja:["盛り付けの提案","その他の情報","アレルゲン","1人分のカロリー","合計時間","温度","原文 (TR)"],
+ zh:["佐餐建议","其他信息","过敏原","每份热量","总时间","温度","原始记录 (TR)"]
+});
+function currentExtraText(raw,localized,lang,field){
+ const value=clean(raw[field]);if(!value)return "";
+ if(lang==="tr")return value;
+ const candidate=raw.localizations?.[lang]||{};
+ if(clean(candidate[field+"Source"])===value&&clean(candidate[field]))return clean(candidate[field]);
+ if(clean(localized[field+"Source"])===value&&clean(localized[field]))return clean(localized[field]);
+ if(field==="servingSuggestion"){
+  const normalized=v=>clean(v).replace(/[.!?]+$/,"").trim();
+  const idx=sourceText(raw).steps.findIndex(step=>normalized(step)===normalized(value));
+  if(idx>=0&&clean(localized.steps?.[idx]))return clean(localized.steps[idx]);
+ }
+ return "";
+}
+function renderExtraCardInfo(raw,localized,lang,l){
+ const x=EXTRA_LABELS[lang],serving=currentExtraText(raw,localized,lang,"servingSuggestion");
+ const recordAllergens=clean(raw.allergens);
+ const translatedAllergens=currentExtraText(raw,localized,lang,"allergens");
+ const calories=clean(raw.caloriesPerServing??raw.kcalPerServing);
+ const calorieLabel=/^\d+(?:[.,]\d+)?\s*(?:kcal)?$/i.test(calories)?calories.replace(/\s*kcal$/i,"")+" kcal":"";
+ const rows=[[x[2],translatedAllergens||recordAllergens,recordAllergens&&!translatedAllergens&&lang!=="tr",5],[x[3],calorieLabel,false,6]].filter(([,v])=>v);
+ const serve=serving?'<section class="nk-std-serving"><h2>'+esc(x[0])+'</h2><p>'+esc(serving)+'</p></section>':"";
+ const other=rows.length?'<section class="nk-std-extra" aria-label="'+esc(x[1])+'">'+rows.map(([label,value,original,icon])=>'<div class="nk-std-stat">'+icons[icon]+'<div><small>'+esc(label)+'</small><strong>'+(original?'<span lang="tr">'+esc(value)+'</span>':esc(value))+'</strong>'+(original?'<small>'+esc(x[6])+'</small>':"")+'</div></div>').join("")+'</section>':"";
+ return serve+other;
+}
 function splitIngredient(v) {
  // Only style a leading amount; never change or discard any of the original wording.
  const m=v.match(/^(\d+(?:[.,]\d+)?(?:\s*[\/–-]\s*\d+(?:[.,]\d+)?)?[¼½¾]?|[¼½¾])(?:\s+|(?=[\p{L}]))/u);
@@ -83,7 +128,10 @@ const icons=[
  '<circle cx="9" cy="7" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3M16 5a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1"/>',
  '<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
  '<path d="M3 9h18M5 9l1 11h12l1-11M9 5h6m-3 0v4M2 12h3m14 0h3"/>',
- '<path d="M5 3h14M5 21h14M7 3c0 5 1 6 5 9-4 3-5 4-5 9M17 3c0 5-1 6-5 9 4 3 5 4 5 9"/>'
+ '<path d="M5 3h14M5 21h14M7 3c0 5 1 6 5 9-4 3-5 4-5 9M17 3c0 5-1 6-5 9 4 3 5 4 5 9"/>',
+ '<path d="M4 19v-4m5 4V10m5 9V6m5 13V3M3 21h18"/>',
+ '<path d="M12 3 2.5 20h19L12 3Z M12 9v5 M12 17h.01"/>',
+ '<path d="M12 22c-5 0-8-3-8-7 0-4 3-7 5-9 0 3 2 4 3 4 2-3 2-5 1-8 5 4 7 8 7 13 0 4-3 7-8 7Z"/>'
 ].map(p=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>');
 export const STANDARD_CARD_CSS=`
 @import url("https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700&display=swap");
@@ -108,11 +156,11 @@ export const STANDARD_CARD_CSS=`
 .nk-std-photo-zoom[open] summary::after{content:"×";inset-inline-end:12px;top:12px;bottom:auto;width:36px;height:36px;font-size:25px}
 .nk-std-photo-zoom[open] .nk-std-food{object-fit:contain;border-radius:0}
 .nk-std-photo-zoom summary:focus-visible{outline:2px solid var(--nk-orange);outline-offset:2px}
-.nk-std-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:8px;padding:clamp(8px,1.6cqw,17px) 0;border-bottom:2px solid var(--nk-orange)}
+.nk-std-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:clamp(8px,1.6cqw,17px) 0;border-bottom:2px solid var(--nk-orange)}
 .nk-std-stat{display:flex;gap:6px;align-items:center;min-width:0}
 .nk-std-stat svg{width:clamp(17px,2.7cqw,30px);height:auto;flex:none;color:var(--nk-orange)}
-.nk-std-stat small{display:block;color:var(--nk-muted);font-size:clamp(9px,1.32cqw,13.2px);font-weight:700;line-height:1.2}
-.nk-std-stat strong{display:block;color:var(--nk-green);font-size:clamp(11.44px,2.024cqw,22.88px);line-height:1.3;overflow-wrap:anywhere}
+.nk-std-stat>div{min-width:0}.nk-std-stat small{overflow-wrap:anywhere;display:block;color:var(--nk-muted);font-size:clamp(9px,1.32cqw,13.2px);font-weight:700;line-height:1.2}
+.nk-std-rest{display:block;font-size:9px;color:var(--nk-muted);margin-top:2px;overflow-wrap:anywhere}.nk-std-stat strong{display:block;color:var(--nk-green);font-size:clamp(11.44px,2.024cqw,22.88px);line-height:1.3;overflow-wrap:anywhere}
 .nk-std-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;margin:6px 0 5px;padding:clamp(22px,3cqw,32px) clamp(12px,3.9cqw,42px) 22px;mask-image:linear-gradient(to bottom,transparent 0,#000 20px,#000 calc(100% - 18px),transparent 100%);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20px,#000 calc(100% - 18px),transparent 100%);scrollbar-gutter:stable}
 .nk-std-cols{display:grid;grid-template-columns:minmax(0,41fr) minmax(0,55fr);gap:clamp(12px,3cqw,34px)}
 .nk-std-card h2{font-family:Nunito,"Segoe UI",Arial,sans-serif!important;font-weight:600;text-align:center;font-size:clamp(17.6px,2.992cqw,23.76px);margin:0 0 12px}
@@ -125,13 +173,13 @@ export const STANDARD_CARD_CSS=`
 .nk-std-amount{font-weight:700}.nk-std-num{font-weight:500}
 .nk-std-ingredients li>span:last-child,.nk-std-method li>span:last-child{min-width:0;text-align:start;overflow-wrap:anywhere}
 .nk-std-amount:empty{visibility:hidden}
-.nk-std-source{border-top:1px solid var(--nk-line);padding:12px 0;color:var(--nk-muted);font-size:clamp(10.56px,1.496cqw,15.84px);overflow-wrap:anywhere}
+.nk-std-serving,.nk-std-extra{border-top:1px solid var(--nk-line);margin-top:14px;padding:12px 0}.nk-std-serving h2{text-align:start;font-size:clamp(14px,2.4cqw,20px);margin:0 0 5px}.nk-std-serving p{font-size:clamp(12px,2cqw,15px);line-height:1.4;margin:0}.nk-std-extra{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.nk-std-extra .nk-std-stat:only-child{grid-column:1/-1}.nk-std-extra .nk-std-stat{align-items:flex-start;text-align:start;flex-direction:row}.nk-std-extra .nk-std-stat strong{font-size:clamp(12px,2cqw,15px);font-weight:600}.nk-std-extra .nk-std-stat small{font-size:clamp(9px,1.32cqw,13.2px)}.nk-std-source{border-top:1px solid var(--nk-line);padding:12px 0;color:var(--nk-muted);font-size:clamp(10.56px,1.496cqw,15.84px);overflow-wrap:anywhere}
 .nk-std-source a{color:var(--nk-green)}
 .nk-std-footer{display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:5px;flex:0 0 auto;background:var(--nk-bg);border-top:1px solid var(--nk-line);margin:0 clamp(12px,3.9cqw,42px);padding:7px 0 max(5px,env(safe-area-inset-bottom,0px));font-size:clamp(10px,1.496cqw,13.2px);color:var(--nk-muted)}
 .nk-std-brand{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px;color:var(--nk-green)}
 .nk-std-brand img{width:clamp(24px,3.7cqw,35px);height:auto}
 .nk-std-card[dir=rtl] .nk-std-heading,.nk-std-card[dir=rtl] .nk-std-cols{direction:rtl}
-@media(max-width:580px){.nk-std-card{width:100%;height:calc(100dvh - var(--nk-header-offset,60px))}.nk-std-fixed{padding-top:9px}.nk-std-photo-zoom{height:clamp(170px,40dvh,350px)}.nk-std-cols{grid-template-columns:1fr;gap:20px}.nk-std-method{border-top:2px solid var(--nk-orange);padding-top:18px}.nk-std-card li{font-size:13.2px}.nk-std-card h2{font-size:20.24px}.nk-std-method li{margin-bottom:13px}.nk-std-stat{gap:4px}.nk-std-stat small{font-size:9px}.nk-std-stats{gap:5px}.nk-std-heading{gap:8px}.nk-std-stats svg{width:17px}.nk-std-scroll{min-height:0}.nk-std-footer{padding:4px 0 max(4px,env(safe-area-inset-bottom,0px));gap:2px}.nk-std-brand{gap:5px}.nk-std-ingredients li{padding:5px 0}}
+@media(max-width:580px){.nk-std-card{width:100%;height:calc(100dvh - var(--nk-header-offset,60px))}.nk-std-fixed{padding-top:9px}.nk-std-photo-zoom{height:clamp(170px,40dvh,350px)}.nk-std-cols{grid-template-columns:1fr;gap:20px}.nk-std-method{border-top:2px solid var(--nk-orange);padding-top:18px}.nk-std-card li{font-size:13.2px}.nk-std-card h2{font-size:20.24px}.nk-std-method li{margin-bottom:13px}.nk-std-stat{gap:4px;flex-direction:column;align-items:center;text-align:center;justify-content:flex-start}.nk-std-stat small{font-size:9px}.nk-std-stats{gap:5px}.nk-std-heading{gap:8px}.nk-std-stats svg{width:17px}.nk-std-scroll{min-height:0}.nk-std-footer{padding:4px 0 max(4px,env(safe-area-inset-bottom,0px));gap:2px}.nk-std-brand{gap:5px}.nk-std-ingredients li{padding:5px 0}}
 @media(max-height:560px){.nk-std-photo-zoom{height:clamp(100px,28dvh,180px)}.nk-std-heading{margin-bottom:6px}.nk-std-card h1{font-size:clamp(15.84px,2.816cqw,28.16px)}.nk-std-stats{padding:5px 0}.nk-std-fixed{padding-top:6px}.nk-std-scroll{min-height:0}}
 @media print{.nk-std-card{height:auto;max-height:none;overflow:visible}.nk-std-scroll{overflow:visible;mask-image:none;-webkit-mask-image:none}.nk-std-photo-zoom{height:auto}.nk-std-photo-zoom summary{height:auto}.nk-std-photo-zoom summary::after{display:none}.nk-std-food{height:auto;max-height:470px}}
 .nk-std-preview .nk-std-card{height:auto;max-height:none;overflow:visible}.nk-std-preview .nk-std-scroll{overflow:visible;mask-image:none;-webkit-mask-image:none}.nk-std-preview .nk-std-photo-zoom{height:auto;aspect-ratio:1.45;max-height:none}.nk-std-preview .nk-std-photo-zoom[open] summary{max-height:100dvh}
@@ -144,13 +192,14 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  const title=clean(raw.originalTitle||raw.originalName||raw.adminTitleTr||raw.title);
  const subtitle=localized.title===title?"":localized.title;
  const country=[countryLabel,clean(raw.region||raw.relatedCountryRegion),clean(localized.category||localized.dishType)].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(" · ");
- const stats=[servings(raw.servings,l),displayDuration(raw.prepTimeText||raw.prepTime,l),displayDuration(raw.cookTimeText||raw.cookTime,l),displayDuration(raw.passiveTimeText,l)].map((v,i)=>v?'<div class="nk-std-stat">'+icons[i]+'<div><small>'+esc(l[i])+'</small><strong>'+esc(v)+'</strong></div></div>':"").join("");
+ const resting=displayDuration(raw.passiveTimeText,l);
+ const stats=[{label:l[0],value:servings(raw.servings,l),icon:0},{label:l[1],value:displayDuration(raw.prepTimeText||raw.prepTime,l),icon:1},{label:l[2],value:displayDuration(raw.cookTimeText||raw.cookTime,l),icon:2},{label:DIFFICULTY_LABELS[lang][0],value:displayDifficulty(raw.difficulty,lang),icon:4}].map(({label,value,icon})=>'<div class="nk-std-stat">'+icons[icon]+'<div><small>'+esc(label)+'</small><strong>'+esc(value||"—")+'</strong>'+(icon===1&&resting?'<small class="nk-std-rest">'+esc(l[3]+": "+resting)+'</small>':"")+'</div></div>').join("");
  const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
  const instructions=localized.steps.map((v,i)=>'<li><span class="nk-std-num">'+String(i+1).padStart(2,"0")+'</span><span>'+esc(v)+'</span></li>').join("");
- const source=clean(raw.verificationSource||raw.sourceUrl);
+ const source=clean(raw.sourceUrl||raw.verificationSource);
  const sourceHref=/^https?:\/\//i.test(source)?absoluteAsset(source,assetBase):(/^https?:\/\//i.test(clean(raw.sourceUrl))?absoluteAsset(raw.sourceUrl,assetBase):"");
- const sourceHTML=source?'<div class="nk-std-source"><strong>'+esc(l[6])+': </strong>'+(sourceHref?'<a href="'+esc(sourceHref)+'" target="_blank" rel="noopener noreferrer">'+esc(source)+'</a>':esc(source))+'</div>':"";
- return '<style>'+STANDARD_CARD_CSS+'</style><article class="nk-std-card" lang="'+esc(lang)+'" dir="'+(lang==="ar"?"rtl":"ltr")+'"><header class="nk-std-fixed"><div class="nk-std-heading"><div><div class="nk-std-country">'+(flagUrl?'<img src="'+esc(flagUrl)+'" alt="">':'')+'<span>'+esc(country)+'</span></div><h1>'+esc(title)+'</h1>'+(subtitle?'<p class="nk-std-sub">'+esc(subtitle)+'</p>':'')+'</div><img class="nk-std-logo" src="'+esc(logo)+'" alt="Nili’s Kitchen"></div><details class="nk-std-photo-zoom"><summary aria-label="'+esc({tr:"Yemek fotoğrafını aç veya kapat",en:"Expand or close food photo",de:"Foto öffnen oder schließen",fr:"Agrandir ou fermer la photo",es:"Ampliar o cerrar foto",pt:"Ampliar ou fechar foto",ru:"Увеличить или закрыть фото",ar:"تكبير الصورة أو إغلاقها",ja:"料理写真を拡大または閉じる",zh:"放大或关闭菜品照片"}[lang])+'"><img class="nk-std-food" src="'+esc(image)+'" alt="'+esc(title)+'"></summary></details><div class="nk-std-stats">'+stats+'</div></header><div class="nk-std-scroll"><div class="nk-std-cols"><section class="nk-std-ingredients"><h2>'+esc(l[4])+'</h2><ul>'+ingredientList+'</ul></section><section class="nk-std-method"><h2>'+esc(l[5])+'</h2><ol>'+instructions+'</ol></section></div>'+sourceHTML+'</div><footer class="nk-std-footer"><div class="nk-std-brand"><img src="'+esc(logo)+'" alt=""><strong>NILI’S KITCHEN</strong><span>· '+esc(l[7])+'</span></div><span>© '+new Date().getFullYear()+' · '+esc(l[8])+'</span></footer></article>';
+ const sourceHTML=source&&!/^(?:Nili[’\x27]s Kitchen|Nili[’\x27]s Kitchen AI)$/i.test(source)&&!/^https?:\/\/(?:[^/]+\.)?niliskitchen\.com(?:[/:?#]|$)/i.test(source)?'<div class="nk-std-source"><strong>'+esc(l[6])+': </strong>'+(sourceHref?'<a href="'+esc(sourceHref)+'" target="_blank" rel="noopener noreferrer">'+esc(source)+'</a>':esc(source))+'</div>':"";
+ return '<style>'+STANDARD_CARD_CSS+'</style><article class="nk-std-card" lang="'+esc(lang)+'" dir="'+(lang==="ar"?"rtl":"ltr")+'"><header class="nk-std-fixed"><div class="nk-std-heading"><div><div class="nk-std-country">'+(flagUrl?'<img src="'+esc(flagUrl)+'" alt="">':'')+'<span>'+esc(country)+'</span></div><h1>'+esc(title)+'</h1>'+(subtitle?'<p class="nk-std-sub">'+esc(subtitle)+'</p>':'')+'</div><img class="nk-std-logo" src="'+esc(logo)+'" alt="Nili’s Kitchen"></div><details class="nk-std-photo-zoom"><summary aria-label="'+esc({tr:"Yemek fotoğrafını aç veya kapat",en:"Expand or close food photo",de:"Foto öffnen oder schließen",fr:"Agrandir ou fermer la photo",es:"Ampliar o cerrar foto",pt:"Ampliar ou fechar foto",ru:"Увеличить или закрыть фото",ar:"تكبير الصورة أو إغلاقها",ja:"料理写真を拡大または閉じる",zh:"放大或关闭菜品照片"}[lang])+'"><img class="nk-std-food" src="'+esc(image)+'" alt="'+esc(title)+'"></summary></details><div class="nk-std-stats">'+stats+'</div></header><div class="nk-std-scroll"><div class="nk-std-cols"><section class="nk-std-ingredients"><h2>'+esc(l[4])+'</h2><ul>'+ingredientList+'</ul></section><section class="nk-std-method"><h2>'+esc(l[5])+'</h2><ol>'+instructions+'</ol></section></div>'+renderExtraCardInfo(raw,localized,lang,l)+sourceHTML+'</div><footer class="nk-std-footer"><div class="nk-std-brand"><img src="'+esc(logo)+'" alt=""><strong>NILI’S KITCHEN</strong><span>· '+esc(l[7])+'</span></div><span>© '+new Date().getFullYear()+' · '+esc(l[8])+'</span></footer></article>';
 }
 
 export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,mapRecipe,recipeSteps,validate,assetBase,resolvePhoto,resolveFlag,provider,enabled=()=>true}){

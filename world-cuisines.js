@@ -707,6 +707,63 @@ async function ensureWorldRecipeDetailLanguage(recipe){
   }
 }
 
+
+// Recipe viewers share the existing account favorites endpoint.
+const nkViewerLabels={
+ tr:["Favorilere ekle","Favorilerden çıkar","Kaynak","Favori işlemi başarısız."],en:["Add to favorites","Remove from favorites","Source","Could not save favorite."],de:["Zu Favoriten hinzufügen","Aus Favoriten entfernen","Quelle","Favorit konnte nicht gespeichert werden."],fr:["Ajouter aux favoris","Retirer des favoris","Source","Impossible d’enregistrer le favori."],es:["Añadir a favoritos","Quitar de favoritos","Fuente","No se pudo guardar el favorito."],pt:["Adicionar aos favoritos","Remover dos favoritos","Fonte","Não foi possível salvar o favorito."],ru:["Добавить в избранное","Удалить из избранного","Источник","Не удалось сохранить избранное."],ar:["إضافة إلى المفضلة","إزالة من المفضلة","المصدر","تعذر حفظ المفضلة."],ja:["お気に入りに追加","お気に入りから削除","出典","お気に入りを保存できませんでした。"],zh:["添加到收藏","取消收藏","来源","无法保存收藏。"]
+};
+function nkRecipeSourceMarkup(recipe,language,escape){
+ const tag=(nkViewerLabels[language]||nkViewerLabels.en)[2];
+ if(recipe.source==="nili_creator")return "";
+ let url=null;
+ try{
+  const parsed=new URL(String(recipe.sourceUrl||""));
+  if(["http:","https:"].includes(parsed.protocol)&&!parsed.username&&!parsed.password&&!/(^|\.)niliskitchen\.com$/i.test(parsed.hostname))url=parsed;
+ }catch{}
+ const provider={spoonacular:"Spoonacular",themealdb:"TheMealDB",edamam:"Edamam","edamam-live":"Edamam"}[recipe.source];
+ const text=url?url.hostname:provider;
+ if(!text)return "";
+ return '<div class="nk-viewer-source" style="border-top:1px solid #eadcc9;padding:12px 0;color:#697386;font-size:0.9rem;overflow-wrap:anywhere"><strong>'+escape(tag)+': </strong>'+(url?'<a style="color:#315c45" href="'+escape(url.href)+'" target="_blank" rel="noopener noreferrer">'+escape(text)+'</a>':escape(text))+'</div>';
+}
+function nkMountViewerFavorite(root,recipe,apiBase,language,isLoggedIn,onLogin,onSaved){
+ const nav=root?.querySelector(".recipe-card-viewer-nav,.recipe-story-nav");
+ if(!nav||!recipe?.id||nav.querySelector(".nk-viewer-favorite"))return;
+ const labels=nkViewerLabels[language]||nkViewerLabels.en;
+ const button=document.createElement("button");
+ button.type="button";button.className="nk-viewer-favorite";
+ button.style.setProperty("color","#EF6A1A","important");button.style.setProperty("background","#fffaf3","important");button.style.setProperty("border-color","#EF6A1A","important");button.style.setProperty("font-size","22px","important");button.style.lineHeight="1";
+ const getEmail=()=>localStorage.getItem("creatorEmail")||localStorage.getItem("niliUserEmail");
+ const current=()=>{try{const a=JSON.parse(localStorage.getItem("niliFavorites")||"[]");return Array.isArray(a)?a:[]}catch{return []}};
+ const paint=favorites=>{
+  const active=favorites.some(item=>String(item.id)===String(recipe.id));
+  button.textContent=active?"♥":"♡";button.setAttribute("aria-pressed",String(active));
+  button.title=labels[active?1:0];button.setAttribute("aria-label",button.title);
+ };
+ const save=(favorites,email)=>{
+  if(getEmail()!==email||!isLoggedIn())return;
+  localStorage.setItem("niliFavorites",JSON.stringify(favorites));paint(favorites);onSaved?.();
+ };
+ paint(isLoggedIn()?current():[]);nav.append(button);
+ button.addEventListener("click",async()=>{
+  const email=getEmail();
+  if(!email||!isLoggedIn()){onLogin();return}
+  button.disabled=true;
+  try{
+   const response=await fetch(apiBase+"/user/favorites",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,recipe})});
+   const data=await response.json();
+   if(!response.ok||!data.success||!Array.isArray(data.favorites))throw Error("Favorites save failed");
+   save(data.favorites,email);
+  }catch{alert(labels[3])}finally{button.disabled=false}
+ });
+ const email=getEmail();
+ if(email&&isLoggedIn()){
+  button.disabled=true;
+  fetch(apiBase+"/user/favorites/"+encodeURIComponent(email)).then(async response=>{
+   const data=await response.json();
+   if(response.ok&&data.success&&Array.isArray(data.favorites))save(data.favorites,email);
+  }).catch(()=>{}).finally(()=>{button.disabled=false});
+ }
+}
 async function openRecipe(index){
   let recipe=recipes[index],t=copy[lang];if(!recipe)return;
   activeWorldRecipeId=recipe.id;
@@ -726,6 +783,7 @@ async function openRecipe(index){
           document.body.classList.add("recipe-full-page-open");
           history.replaceState(null,"",`${location.pathname}?lang=${lang}#recipe-${encodeURIComponent(recipe.id||index)}`);
           fetch(`${API_BASE}/creator-recipe-click/${encodeURIComponent(recipe.sourceId||recipe.id)}`,{method:"POST"}).catch(()=>{});
+          nkMountViewerFavorite(pageBody,recipe,API_BASE,lang,worldUserIsLoggedIn,()=>{location.href=`index.html?lang=${encodeURIComponent(lang)}&login=1`});
           window.attachPublishedProductionVideo?.(pageBody,recipe,API_BASE,lang);
           window.scrollTo({top:0,behavior:"instant"});return;
         }
@@ -799,8 +857,10 @@ async function openRecipe(index){
           <strong>${esc(cuisineLabel)}</strong>
         </span>
       </div>
+      ${nkRecipeSourceMarkup(recipe,lang,esc)}
     </article>
   `;
+  nkMountViewerFavorite(recipePageBody,recipe,API_BASE,lang,worldUserIsLoggedIn,()=>{location.href=`index.html?lang=${encodeURIComponent(lang)}&login=1`});
   window.attachPublishedProductionVideo?.(recipePageBody,recipe,API_BASE,lang);
   $("recipeFullPage").setAttribute("aria-hidden","false");
   document.body.classList.add("recipe-full-page-open");
@@ -842,9 +902,11 @@ async function openRecipe(index){
           <div class="recipe-story-section-title"><span>👨‍🍳</span><h2>${esc(t.instructions)}</h2></div>
           <ol class="recipe-detail-steps">${stepsHtml}</ol>
         </section>
+        ${nkRecipeSourceMarkup(recipe,lang,esc)}
         <footer class="recipe-story-footer"><span>Nili's Kitchen</span><button type="button" onclick="closeModal()">← ${esc(backLabel)}</button></footer>
       </div>
     </article>`;
+  nkMountViewerFavorite(recipePageBody,recipe,API_BASE,lang,worldUserIsLoggedIn,()=>{location.href=`index.html?lang=${encodeURIComponent(lang)}&login=1`});
   window.attachPublishedProductionVideo?.(recipePageBody,recipe,API_BASE,lang);
   $("recipeFullPage").setAttribute("aria-hidden","false");
   document.body.classList.add("recipe-full-page-open");
