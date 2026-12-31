@@ -65,7 +65,7 @@ function normalizeGermanKadayif(source,translated,lang) {
   const turkishLeak = /(?:[ğıİş]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz)\b)/iu;
   // Some protected product names are legitimately retained in translations.
   // Do not mistake their Turkish characters for an untranslated whole line.
-  const withoutProtectedCulinaryNames = value => String(value || "")
+  const withoutProtectedCulinaryNames = (value,sourceLine="",title=false) => stripSourceCulinaryNames(value,sourceLine,title)
     .replace(/\(\s*Tel\s+Kadayıf\s*\)/giu, name => targetLang === "de" && /\bFadenteig\b/iu.test(String(value)) && sourceIngredients.some(item => /tel\s+kadayıf/iu.test(item)) ? "" : name)
     // NK_MANTI_NAME_1
     .replace(/(?<![\p{L}])mantı(?![\p{L}])/giu, word => targetLang === "en" && /\bdumplings?\b/i.test(String(value)) ? "manti" : word)
@@ -105,16 +105,16 @@ function normalizeGermanKadayif(source,translated,lang) {
     const localizedTitle = String(localizedRecipe?.title || "").trim();
     const sourceTitle = String(source.adminTitleTr || source.title || "").trim();
     if (!localizedTitle) issues.push("localized title is empty");
-    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && sourceTurkishMarker.test(sourceTitle)) issues.push("title was not translated");
+    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceTitle,sourceTitle,true))) issues.push("title was not translated");
     const descriptiveTitle = sourceTitle ? localizedTitle.replace(sourceTitle, "").trim() : localizedTitle;
     const titleForLeakCheck = hasLetters(descriptiveTitle) ? descriptiveTitle : localizedTitle;
-    if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck))) issues.push("title contains Turkish text");
+    if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck,sourceTitle,true))) issues.push("title contains Turkish text");
     if (targetScripts[targetLang] && !targetScripts[targetLang].test(localizedTitle)) issues.push(`title is not in ${targetLang} script`);
     localizedIngredients.forEach((text, index) => {
       const sourceText = sourceIngredients[index] || "";
       if (!String(text).trim()) issues.push(`ingredient ${index + 1} is empty`);
-      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(sourceText)) issues.push(`ingredient ${index + 1} was not translated`);
-      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`ingredient ${index + 1} contains Turkish text`);
+      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceText,sourceText))) issues.push(`ingredient ${index + 1} was not translated`);
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text,sourceText))) issues.push(`ingredient ${index + 1} contains Turkish text`);
       if (hasLetters(text) && targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} is not in ${targetLang} script`);
       if (englishLeakByTarget[targetLang]?.test(String(text))) issues.push(`ingredient ${index + 1} contains English text`);
       Object.entries(requiredTerms).forEach(([term,rule]) => {
@@ -122,6 +122,10 @@ function normalizeGermanKadayif(source,translated,lang) {
         if(!breadcrumbRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index+1} mistranslates breadcrumbs`);
         return;
       }
+        if (term === "flour" && cornFlourRule(sourceText,targetLang)) {
+          if (!cornFlourRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index + 1} mistranslates corn flour/meal`);
+          return;
+        }
         if (term === "flour" && targetLang === "zh" && chineseSpecialFlour(sourceText)) {
           if (!chineseSpecialFlour(sourceText).test(String(text))) issues.push(`ingredient ${index + 1} mistranslates ${/nohut/iu.test(sourceText) ? "chickpea flour" : "flour type"}`);
           return;
@@ -131,16 +135,24 @@ function normalizeGermanKadayif(source,translated,lang) {
     });
     localizedSteps.forEach((text, index) => {
       if (!String(text).trim()) issues.push(`step ${index + 1} is empty`);
-      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`step ${index + 1} contains Turkish text`);
+      const original=sourceSteps[index]||"";
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text,original)) || /\bservis\s+edin\b/iu.test(String(text))) issues.push(`step ${index + 1} contains Turkish text`);
       if (targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`step ${index + 1} is not in ${targetLang} script`);
     });
     const sourceWhole=[source.adminTitleTr,source.title,source.adminIngredientsTr,source.ingredients,source.adminInstructionsTr,source.instructions].join(" ").toLocaleLowerCase("tr-TR");
-    const translatedWhole=[localizedRecipe?.title,...localizedIngredients,...localizedSteps].join(" ");
+    const translatedWhole=[
+      stripConventionalBaconMeat(sourceIngredients.find(isConventionalBacon)||sourceTitle,localizedRecipe?.title,targetLang),
+      ...localizedIngredients.map((line,i)=>stripConventionalBaconMeat(sourceIngredients[i],line,targetLang)),
+      ...localizedSteps.map((line,i)=>stripConventionalBaconMeat(sourceSteps[i],line,targetLang))
+    ].join(" ");
     const sourceNamesSpecificMeat=/\b(?:kuzu|koyun|dana|sığır|tavuk|hindi|domuz)\b/iu.test(sourceWhole);
     const meatCheckText = targetLang === "ja" && /\brom\b/iu.test(sourceWhole)
       ? translatedWhole.replace(/ラム(?!肉)(?:酒|エッセンス|フレーバー)?/gu, "")
       : translatedWhole;
-    if(!sourceNamesSpecificMeat && inventedMeat[targetLang]?.test(targetLang === "ja" ? meatCheckText.replace(/ガラム[\s・]*マサラ/gu, "") : meatCheckText)) issues.push("translation invents a meat type");
+    if(!sourceNamesSpecificMeat){
+      const matched=(targetLang === "ja" ? meatCheckText.replace(/ガラム[\s・]*マサラ/gu, "") : meatCheckText).match(inventedMeat[targetLang] || /(?!) /);
+      if(matched)issues.push("translation invents a meat type ["+matched[0]+"]");
+    }
     // A localized CJK title may legitimately retain an internationally known
     // romanized dish name (for example Yum Woon Sen) beside its CJK description.
     // Line 114 already guarantees that the target script itself is present.
@@ -213,4 +225,62 @@ export function cachedTranslationValid(source,cached,lang) {
 function breadcrumbRule(source,lang) {
   if(!/galeta\s+unu?/iu.test(String(source))) return null;
   return {en:/\bbread\s*crumbs?\b|\bpanko\b/iu,de:/paniermehl|semmelbrösel|brotbrösel|panko/iu,fr:/chapelure|miettes\s+de\s+pain/iu,es:/pan\s+rallado/iu,pt:/farinha\s+de\s+rosca|pão\s+ralado/iu,ru:/панировочн\S*\s+сухар/iu,ar:/بقسماط|فتات الخبز|خبز مطحون/u,ja:/パン粉/u,zh:/面包屑|面包糠|麵包屑|麵包糠/u}[lang] || null;
+}
+
+// Cornmeal is a legitimate translation of mısır unu (especially pre-cooked
+// arepa flour); do not force the generic flour token or accept wheat flour.
+function cornFlourRule(source,lang) {
+  if(!/mısır\s+unu?/iu.test(source)) return null;
+  return {
+    en:/\b(?:corn[ -]?meal|corn[ -]?flour|maize[ -]+(?:meal|flour))\b/iu,
+    de:/mais(?:mehl|grieß|griess)/iu,
+    fr:/(?:farine|semoule)\s+de\s+maïs/iu,
+    es:/harina\s+de\s+maíz/iu,
+    pt:/farinha\s+de\s+milho|fubá/iu,
+    ru:/кукурузн\S*\s+(?:мук\S*|круп\S*)/iu,
+    ar:/دقيق\s+(?:ال)?ذرة|طحين\s+(?:ال)?ذرة/iu,
+    ja:/コーン(?:ミール|フラワー)|とうもろこし(?:の)?粉|トウモロコシ(?:の)?粉/iu,
+    zh:/玉米(?:面|麵|粉)/u
+  }[lang]||null;
+}
+
+// Plain bacon/jambon conventionally names a cured pork product. Only permit
+// its explicit meat word when directly part of a translated bacon/ham phrase
+// and the aligned source line actually refers to bacon or jambon.
+function isConventionalBacon(source) {
+  const line=String(source||"");
+  return /(?<![\p{L}])(?:bacon|jambon)(?:u|un|a|la|ları|larını|dan)?(?![\p{L}])/iu.test(line)&&!/(?:hindi|tavuk|dana|sığır|kuzu|koyun|bitkisel|vegan|vejetaryen)/iu.test(line);
+}
+function stripConventionalBaconMeat(source,translated,lang) {
+  const line=String(translated||"");
+  if(!isConventionalBacon(source))return line;
+  const patterns={
+    en:/\b(?:pork (?:bacon|ham)|(?:bacon|ham) (?:made )?from pork|cured pork belly)\b/giu,
+    de:/Schweine(?:speck|schinken)/giu,
+    fr:/\b(?:lard|jambon|bacon) de porc\b/giu,
+    es:/\b(?:tocino|panceta|jamón|beicon|bacon) de cerdo\b/giu,
+    pt:/\b(?:bacon|presunto|toucinho) de porco\b/giu,
+    ru:/свин\S*\s+(?:грудинк\S*|бекон\S*|ветчин\S*)/giu,
+    ar:/لحم\s+(?:ال)?خنزير\s+(?:ال)?(?:مقدد|مدخن|مملح)|(?:بيكون|باكون|جامبون)\s+(?:من\s+)?لحم\s+(?:ال)?خنزير/gu,
+    ja:/豚肉(?:の)?(?:ベーコン|ハム)/gu,
+    zh:/[猪豬]肉(?:培根|火腿)|(?:培根|火腿)[（(][猪豬]肉[)）]/gu
+  };
+  return patterns[lang]?line.replace(patterns[lang],""):line;
+}
+
+// Preserve names rather than interpreting their Turkish spelling as prose.
+// The exception is restricted to a name present in the aligned source field.
+function stripSourceCulinaryNames(value,sourceLine,title=false) {
+  let out=String(value||"");const source=String(sourceLine||"");
+  const rules=[
+    /(?<![\p{L}])lava[şs]h?(?![\p{L}])/giu,
+    /(?<![\p{L}])pide(?![\p{L}])/giu,
+    /(?<![\p{L}])d[öo]ner\s+keba[bp](?![\p{L}])/giu,
+    /(?<![\p{L}])[İIıi]skender\s+keba[bp](?![\p{L}])/giu
+  ];
+  for(const rule of rules){
+    rule.lastIndex=0;const present=rule.test(source);rule.lastIndex=0;
+    if(present)out=out.replace(rule,"");
+  }
+  return out;
 }
