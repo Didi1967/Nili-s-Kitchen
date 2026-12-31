@@ -69,7 +69,29 @@ test("optional serving and technical data only when recorded; no invented calori
  assert.doesNotMatch(html,/Kalori \/ porsiyon/);
  assert.match(render({...r,caloriesPerServing:260},"tr"),/260 kcal/);
  assert.doesNotMatch(render(raw,"tr"),/class="nk-std-extra"/);
- assert.match(render(r,"en"),/Original record \(TR\)/);
+ assert.match(render(r,"en"),/Allergen translation unavailable/);
+ assert.doesNotMatch(render(r,"en"),/Original record \(TR\)|>Süt</);
  assert.doesNotMatch(render(r,"en"),/Cacık ve pirinç pilavıyla/);
  assert.match(render({...r,localizations:{en:{servingSuggestionSource:r.servingSuggestion,servingSuggestion:"Serve with rice and cacik."}}},"en"),/Serve with rice and cacik/);
+});
+
+test("approved exact allergen text translated in all nine non-Turkish languages; missing translations fail closed",()=>{
+ const allergens="Belirtilen malzemelerde zorunlu ana alerjen yok; kıyma ve salçanın ambalaj etiketi kontrol edilmeli.";
+ const servingSuggestion="Şehriyeli pirinç pilavı, cacık ve maydanozla sıcak servis edin.";
+ for(const lang of Object.keys(CARD_LABELS).filter(l=>l!=="tr")){
+  const html=render({...raw,allergens,servingSuggestion},lang);
+  assert.doesNotMatch(html,/Belirtilen malzemelerde|Şehriyeli pirinç|Original record \(TR\)/);
+  assert.match(html,/class="nk-std-extra"/);assert.match(html,/class="nk-std-serving"/);
+ }
+ assert.match(render({...raw,allergens},"en"),/check the packaging labels/);
+ assert.match(render({...raw,allergens:allergens+" Modified"},"en"),/Allergen translation unavailable/);
+ assert.match(render({...raw,allergens:"Süt",localizations:{en:{allergensSource:"Süt",allergens:"Süt"}}},"en"),/Allergen translation unavailable/);
+ assert.match(render({...raw,allergens},"tr"),/Belirtilen malzemelerde/);
+});
+test("concatenated sources rendered as distinct safe links",()=>{
+ const urls=["https://example.org/recipe/","https://example.net/safe","https://example.com/storage"];
+ const html=render({...raw,sourceUrl:urls.join("")},"en");
+ for(const url of urls)assert.ok(html.includes('href="'+url+'"'));
+ assert.equal((html.match(/target="_blank"/g)||[]).length,3);
+ assert.doesNotMatch(render({...raw,sourceUrl:"javascript:alert(1)"},"en"),/javascript:/);
 });
