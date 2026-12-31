@@ -1,5 +1,6 @@
 import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
 import {createCardMetadataResolver,CALORIE_HEADERS,servingCalories} from "./standard-card-metadata.mjs";
+import {mountCardMetadataReview} from "./card-metadata-review.mjs";
 import {mountStandardCardPilotReview} from "./standard-card-pilot-review.mjs";
 import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
@@ -5961,7 +5962,9 @@ function standardCardPhoto(raw,mapped) {
   try{if(local&&fs.existsSync(local))stamp=String(fs.statSync(local).mtimeMs)}catch{}
   return stamp?photo+(photo.includes("?")?"&":"?")+"nkrev="+encodeURIComponent(stamp):photo;
 }
-const resolveStandardCardMetadata=createCardMetadataResolver({xlsx:productionXlsx.default||productionXlsx,file:professionalExcelMasterFile,source:recipe=>({name:recipe.adminTitleTr||recipe.title||"",ingredients:String(recipe.adminIngredientsTr||exportIngredientText(recipe.ingredients)||""),steps:String(recipe.adminInstructionsTr||exportInstructionText(recipe)||"")})});
+const standardCardMetadataSource=recipe=>({name:recipe.adminTitleTr||recipe.title||"",ingredients:String(recipe.adminIngredientsTr||exportIngredientText(recipe.ingredients)||""),steps:String(recipe.adminInstructionsTr||exportInstructionText(recipe)||"")});
+const resolveStandardCardMetadata=createCardMetadataResolver({xlsx:productionXlsx.default||productionXlsx,file:professionalExcelMasterFile,source:standardCardMetadataSource});
+mountCardMetadataReview(app,{requireAdmin,readRecipes:readApprovedRecipes,writeRecipes:writeApprovedRecipes,xlsx:productionXlsx.default||productionXlsx,file:professionalExcelMasterFile,source:standardCardMetadataSource,safeUrl:safeRecipeSourceUrl});
 mountStandardCardRoutes(app,{
   resolveMetadata:resolveStandardCardMetadata,
   readRecipes:readApprovedRecipes,writeRecipes:writeApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,

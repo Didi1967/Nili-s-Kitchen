@@ -1015,6 +1015,7 @@ body {
       <div class="admin-table-card" style="margin-top:18px">
         <h2>Recipe card üretimi ve onay kuyruğu</h2>
         <button class="primary" type="button" onclick="openStandardCardPilotReview()">100 pilot kartı incele</button>
+        <button class="primary" type="button" onclick="openCardMetadataReview()">Eksik kart bilgilerini incele / onayla</button>
         <p class="admin-status-line">Otomatik kart üretimi kapalıdır. Tarif onayı ve Excel aktarımı kart üretmez. Üretimi bu panelden başlatın.</p>
         <p class="admin-status-line">Yeni kartlar onaylanana kadar mevcut yemek görseli değişmez. Toplu üretim sunucuda arka planda sırayla çalışır.</p>
         <div style="display:grid;gap:10px;margin:14px 0;padding:12px;border:1px solid #eadcc7;border-radius:16px;background:#fff">
@@ -1773,6 +1774,64 @@ function openPilotFullPage(html){
  document.body.style.overflow="hidden";document.body.appendChild(overlay);
  try{history.pushState({...history.state,nkPilotFullPage:token},"",location.href);pushed=true;window.addEventListener("popstate",onPop);}catch{/* The visible back button remains usable. */}
  window.addEventListener("keydown",onKey);
+}
+
+async function openCardMetadataReview(){
+ if(document.getElementById("nkMetadataReview"))return;
+ const modal=document.createElement("div");modal.id="nkMetadataReview";
+ modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.setAttribute("aria-label","Eksik kart bilgileri");
+ modal.style.cssText="position:fixed;inset:0;background:#f4efe7;z-index:100000;overflow:auto;padding:12px;box-sizing:border-box;color:#203c2c";
+ modal.innerHTML='<section style="max-width:1050px;margin:auto;background:#fffaf3;border:1px solid #eadcc7;border-radius:14px;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0;font-size:20px">Eksik kart bilgileri</h2><button type="button" data-close>← Geri</button></div><p style="font-size:13px">Yalnız seçtiğiniz mevcut Excel bilgileri onaylanır. Tarif, kart üretimi ve diğer editör kararları değişmez.</p><div data-counts role="status"></div><form data-search style="display:flex;gap:6px;margin:12px 0;flex-wrap:wrap"><input data-q placeholder="Yemek adı veya NK ID" aria-label="Yemek ara" style="min-width:140px;flex:1"><button type="submit">Ara</button></form><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button data-all type="button">Bu sayfadaki bilgileri seç</button><button data-clear type="button">Seçimi temizle</button><button data-approve class="primary" type="button" disabled>Seçilenleri onayla (0)</button></div><p data-status role="status" style="font-size:13px"></p><div data-rows></div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px"><button data-prev type="button" disabled>← Önceki</button><span data-page>—</span><button data-next type="button" disabled>Sonraki →</button></div></section>';
+ document.body.appendChild(modal);
+ const $=q=>modal.querySelector(q),rows=$("[data-rows]"),status=$("[data-status]"),approve=$("[data-approve]");
+ const labels={difficulty:"Zorluk",allergens:"Alerjen",servingSuggestion:"Servis önerisi",caloriesPerServing:"Kalori / porsiyon",source:"Kaynak"};
+ let data=null,busy=false,selected=new Map();
+ const control=()=>{
+  const total=[...selected.values()].reduce((n,s)=>n+s.size,0);
+  approve.textContent="Seçilenleri onayla ("+total+")";approve.disabled=busy||!total;
+  for(const e of modal.querySelectorAll("input,button"))if(e!==approve)e.disabled=busy||(e.matches("[data-prev]")&&(!data||data.page<=1))||(e.matches("[data-next]")&&(!data||data.page>=data.pages));
+ };
+ const select=(checkbox)=>{
+  const id=checkbox.dataset.id,key=checkbox.dataset.field;
+  if(!selected.has(id))selected.set(id,new Set());
+  const s=selected.get(id);if(checkbox.checked)s.add(key);else s.delete(key);
+  if(!s.size)selected.delete(id);control();
+ };
+ const paint=()=>{
+  const c=data.counts;
+  $("[data-counts]").innerHTML='<div style="display:flex;flex-wrap:wrap;gap:8px;font-size:13px">'+[["Yayında",c.total],["İncelemeye hazır",c.eligible],["Eşleşmeyen / engelli",c.blocked],["Onaylı Excel",c.alreadyApproved],["Mevcut değer yok",c.noRecordedValues]].map(([l,v])=>'<span style="border:1px solid #eadcc7;padding:6px 9px;border-radius:8px">'+adminEscape(l)+': <strong>'+adminEscape(v)+'</strong></span>').join("")+'</div><p style="font-size:12px">'+Object.entries(c.missing).map(([k,v])=>adminEscape(labels[k])+": "+adminEscape(v)).join(" · ")+'</p>';
+  rows.innerHTML=data.rows.map(r=>'<article style="background:#fff;border:1px solid #eadcc7;border-radius:10px;padding:10px;margin:8px 0"><strong>'+adminEscape(r.id)+" — "+adminEscape(r.title)+'</strong>'+Object.entries(r.available).map(([k,entry])=>'<label style="display:flex;align-items:flex-start;gap:8px;padding:8px 0;border-top:1px solid #f1e8d9;overflow-wrap:anywhere"><input type="checkbox" data-id="'+adminEscape(r.id)+'" data-field="'+adminEscape(k)+'"><span><strong>'+adminEscape(labels[k])+':</strong> '+adminEscape(entry.value)+(k==="caloriesPerServing"?" kcal":"")+'</span></label>').join("")+'<small>Eksik: '+adminEscape(r.missing.filter(k=>!Object.hasOwn(r.available,k)).map(k=>labels[k]).join(", ")||"—")+'</small></article>').join("")||'<p>İncelemeye uygun kayıt yok.</p>';
+  $("[data-page]").textContent=data.page+" / "+data.pages+" · "+data.filtered+" tarif";
+  for(const box of rows.querySelectorAll("input[type=checkbox]"))box.onchange=()=>select(box);
+ };
+ async function load(page=1,message=""){
+  if(busy)return;
+  busy=true;selected.clear();data=null;rows.innerHTML="";status.textContent="Katalog taranıyor…";control();
+  try{
+   const resp=await adminFetch(API_BASE+"/admin/card-metadata-review?"+new URLSearchParams({page:String(page),q:$("[data-q]").value.trim()}));
+   const d=await resp.json();if(!resp.ok||!d.success)throw Error(d.error||"Liste alınamadı");
+   data=d;paint();status.textContent=message||"İncelemek istediğiniz alanları işaretleyin.";
+  }catch(e){status.textContent=e.message||"Liste alınamadı.";}
+  finally{busy=false;control();}
+ }
+ $("[data-close]").onclick=()=>{if(!busy)modal.remove()};
+ $("[data-search]").onsubmit=e=>{e.preventDefault();load(1)};
+ $("[data-prev]").onclick=()=>load(data.page-1);$("[data-next]").onclick=()=>load(data.page+1);
+ $("[data-all]").onclick=()=>{for(const box of rows.querySelectorAll("input[type=checkbox]")){box.checked=true;select(box)}};
+ $("[data-clear]").onclick=()=>{for(const box of rows.querySelectorAll("input[type=checkbox]"))box.checked=false;selected.clear();control()};
+ approve.onclick=async()=>{
+  if(busy||!data||!selected.size)return;
+  const items=data.rows.filter(r=>selected.has(r.id)).map(r=>({id:r.id,revision:r.revision,fields:[...selected.get(r.id)]}));
+  const n=items.reduce((sum,i)=>sum+i.fields.length,0);
+  if(!confirm(items.length+" tarifte "+n+" alanı onaylıyor musunuz?"))return;
+  busy=true;control();status.textContent="Onay kaydediliyor…";
+  try{
+   const r=await adminFetch(API_BASE+"/admin/card-metadata-review/approve",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items})});
+   const result=await r.json();if(!r.ok||!result.success)throw Error(result.error||"Onay kaydedilemedi");
+   busy=false;await load(data.page,result.recipesUpdated+" tarif, "+result.fieldsUpdated+" alan onaylandı.");
+  }catch(e){busy=false;selected.clear();for(const box of rows.querySelectorAll("input[type=checkbox]"))box.checked=false;status.textContent=e.message||"Onay kaydedilemedi.";control();}
+ };
+ await load();
 }
 
 async function openStandardCardPilotReview(){
