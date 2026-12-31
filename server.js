@@ -2252,6 +2252,16 @@ function recipeHasUsableInstructions(recipe){
   return text.length >= 80;
 }
 
+function safeRecipeSourceUrl(value){
+  try{
+    const u=new URL(String(value||"").trim());
+    if(!["http:","https:"].includes(u.protocol)||u.username||u.password)return "";
+    for(const key of [...u.searchParams.keys()]){
+      if(/^(?:api[_-]?key|app[_-]?(?:key|id)|access[_-]?token|token|secret|password|authorization)$/i.test(key))u.searchParams.delete(key);
+    }
+    return u.href;
+  }catch{return "";}
+}
 function sanitizeRecipeForApp(recipe){
   const usedIngredients = normalizeIngredientList(recipe.usedIngredients);
   const missedIngredients = normalizeIngredientList(recipe.missedIngredients);
@@ -2264,7 +2274,7 @@ function sanitizeRecipeForApp(recipe){
     usedIngredients,
     missedIngredients,
     extendedIngredients,
-    sourceUrl:"",
+    sourceUrl:safeRecipeSourceUrl(recipe.sourceUrl),
     instructions:String(recipe.instructions || "")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
@@ -2339,7 +2349,7 @@ function mapMealDbRecipe(detail){
     usedIngredients:normalizeIngredientList(ingredients),
     extendedIngredients:normalizeIngredientList(ingredients),
     instructions:detail.strInstructions || "Recipe instructions unavailable.",
-    sourceUrl:detail.strSource || detail.strYoutube || ""
+    sourceUrl:safeRecipeSourceUrl(detail.strSource || detail.strYoutube)
   };
 }
 
@@ -2440,7 +2450,7 @@ async function fetchSpoonDiscovery({ query, cuisine, category, limit }){
     extendedIngredients:normalizeIngredientList(recipe.extendedIngredients || []),
     analyzedInstructions:recipe.analyzedInstructions || [],
     instructions:recipe.instructions || "Recipe instructions unavailable.",
-    sourceUrl:""
+    sourceUrl:safeRecipeSourceUrl(recipe.sourceUrl||recipe.spoonacularSourceUrl)
   }));
   return filterRenderableRecipes(
     filterDiscoverySelection(mapped,{cuisine,category})
@@ -2485,7 +2495,7 @@ async function fetchEdamamDiscovery({ query, cuisine, category, limit }){
       usedIngredients:normalizeIngredientList(recipe.ingredients || []),
       extendedIngredients:normalizeIngredientList(recipe.ingredients || []),
       instructions:"",
-      sourceUrl:""
+      sourceUrl:safeRecipeSourceUrl(recipe.url)
     };
   });
   return filterRenderableRecipes(
@@ -3577,7 +3587,7 @@ async function fetchSpoonacularRecipesByIngredients(ingredients, limit){
           instructions:
             detail.instructions ||
             "No instructions",
-          sourceUrl:""
+          sourceUrl:safeRecipeSourceUrl(detail.sourceUrl||detail.spoonacularSourceUrl)
         };
       }catch{
         return {
@@ -3649,7 +3659,7 @@ async function fetchEdamamRecipesByIngredients(ingredients, limit){
           extendedIngredients: normalizeIngredientList(recipe.ingredients || []),
           servings: recipe.yield || null,
           instructions:"",
-          sourceUrl:""
+          sourceUrl:safeRecipeSourceUrl(recipe.url)
         };
       }));
     }
@@ -3758,10 +3768,7 @@ async function fetchMealDbRecipesByIngredients(ingredients, limit){
         instructions:
           detail.strInstructions?.trim() ||
           "Recipe instructions unavailable.",
-        sourceUrl:
-          detail.strSource ||
-          detail.strYoutube ||
-          ""
+        sourceUrl:safeRecipeSourceUrl(detail.strSource || detail.strYoutube)
       };
     })
   );
