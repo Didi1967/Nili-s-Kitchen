@@ -110,7 +110,7 @@ export const STANDARD_CARD_CSS=`
 .nk-std-photo-zoom summary:focus-visible{outline:2px solid var(--nk-orange);outline-offset:2px}
 .nk-std-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(68px,1fr));gap:8px;padding:clamp(8px,1.6cqw,17px) 0;border-bottom:2px solid var(--nk-orange)}
 .nk-std-stat{display:flex;gap:6px;align-items:center;min-width:0}
-.nk-std-stat svg{width:clamp(17px,2.7cqw,30px);height:auto;flex:none;color:var(--nk-green)}
+.nk-std-stat svg{width:clamp(17px,2.7cqw,30px);height:auto;flex:none;color:var(--nk-orange)}
 .nk-std-stat small{display:block;color:var(--nk-muted);font-size:clamp(9px,1.32cqw,13.2px);font-weight:700;line-height:1.2}
 .nk-std-stat strong{display:block;color:var(--nk-green);font-size:clamp(11.44px,2.024cqw,22.88px);line-height:1.3;overflow-wrap:anywhere}
 .nk-std-scroll{flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;margin:6px 0 5px;padding:clamp(22px,3cqw,32px) clamp(12px,3.9cqw,42px) 22px;mask-image:linear-gradient(to bottom,transparent 0,#000 20px,#000 calc(100% - 18px),transparent 100%);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 20px,#000 calc(100% - 18px),transparent 100%);scrollbar-gutter:stable}

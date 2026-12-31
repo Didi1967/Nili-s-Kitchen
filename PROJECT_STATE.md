@@ -182,3 +182,5 @@
 
 ## 2026-12-31 — Standard card typography (candidate)
 - User selected Nunito and 12% reduction in main card typography. Small labels retain legibility minima and zoom controls keep their size. Nunito loaded through Google Fonts with system fallback for scripts not supported. Photo and zoom, shared row grid, ten languages/RTL and source data unchanged. All 21 card tests pass; installer syntax passes. Actual device font rendering still requires review. Guarded renderer-only precheck, backup, rollback, API/PG auth and logo verification; no live update, paid production or translation. Video playback feature remains a separate pending task.
+
+- User requested brand orange (#EF6A1A) for all standard-card stat icons (serving, preparation, cooking, resting). Existing text colors, Nunito sizing and layout unchanged. 22/22 tests and installer syntax passed, deployment and device validation pending. Installer accepts Nunito or the preceding two approved photo versions.
