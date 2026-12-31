@@ -122,6 +122,10 @@ function normalizeGermanKadayif(source,translated,lang) {
         if(!breadcrumbRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index+1} mistranslates breadcrumbs`);
         return;
       }
+        if (term === "flour" && cornFlourRule(sourceText,targetLang)) {
+          if (!cornFlourRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index + 1} mistranslates corn flour/meal`);
+          return;
+        }
         if (term === "flour" && targetLang === "zh" && chineseSpecialFlour(sourceText)) {
           if (!chineseSpecialFlour(sourceText).test(String(text))) issues.push(`ingredient ${index + 1} mistranslates ${/nohut/iu.test(sourceText) ? "chickpea flour" : "flour type"}`);
           return;
@@ -213,4 +217,21 @@ export function cachedTranslationValid(source,cached,lang) {
 function breadcrumbRule(source,lang) {
   if(!/galeta\s+unu?/iu.test(String(source))) return null;
   return {en:/\bbread\s*crumbs?\b|\bpanko\b/iu,de:/paniermehl|semmelbrösel|brotbrösel|panko/iu,fr:/chapelure|miettes\s+de\s+pain/iu,es:/pan\s+rallado/iu,pt:/farinha\s+de\s+rosca|pão\s+ralado/iu,ru:/панировочн\S*\s+сухар/iu,ar:/بقسماط|فتات الخبز|خبز مطحون/u,ja:/パン粉/u,zh:/面包屑|面包糠|麵包屑|麵包糠/u}[lang] || null;
+}
+
+// Cornmeal is a legitimate translation of mısır unu (especially pre-cooked
+// arepa flour); do not force the generic flour token or accept wheat flour.
+function cornFlourRule(source,lang) {
+  if(!/mısır\s+unu?/iu.test(source)) return null;
+  return {
+    en:/\b(?:corn[ -]?meal|corn[ -]?flour|maize[ -]+(?:meal|flour))\b/iu,
+    de:/mais(?:mehl|grieß|griess)/iu,
+    fr:/(?:farine|semoule)\s+de\s+maïs/iu,
+    es:/harina\s+de\s+maíz/iu,
+    pt:/farinha\s+de\s+milho|fubá/iu,
+    ru:/кукурузн\S*\s+(?:мук\S*|круп\S*)/iu,
+    ar:/دقيق\s+(?:ال)?ذرة|طحين\s+(?:ال)?ذرة/iu,
+    ja:/コーン(?:ミール|フラワー)|とうもろこし(?:の)?粉|トウモロコシ(?:の)?粉/iu,
+    zh:/玉米(?:面|麵|粉)/u
+  }[lang]||null;
 }

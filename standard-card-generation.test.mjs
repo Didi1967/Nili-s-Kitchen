@@ -13,16 +13,16 @@ test("plan skips active cards and excludes hidden/missing recipes, TR no API",()
 });
 function setup({reject=false,qaFail=false,alwaysFail=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nk-standard-generation-")),file=path.join(dir,"jobs.json");
- let recipes=[raw()],paid=0,writes=0;
+ let recipes=[raw()],paid=0,writes=0;const requests=[];
  const auth=()=>{},routes=new Map(),app={get:(p,...f)=>routes.set("get"+p,f),post:(p,...f)=>routes.set("post"+p,f)};
  const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"?["title contains Turkish text"]:[]};
- mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async()=>{paid++;if(reject)throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
+ mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject)throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
  mountStandardCardRoutes(app,{...opts,localize:()=>{throw Error("Must not translate on view")},recipeSteps:r=>r.steps,provider:()=>"openai"});
  const call=async(method,p,body={},params={},query={})=>{const h=routes.get(method+p);if(p.startsWith("/admin/standard-generation"))assert.equal(h[0],auth);
  const res={code:200,set(){return this},status(n){this.code=n;return this},json(data){this.data=data;return this}};await h.at(-1)({body,params,query},res);return res};
  const status=()=>call("get","/admin/standard-generation/status");
  const wait=async()=>{for(let n=0;n<100;n++){const r=await status();if(r.data.batch?.status!=="running")return r.data.batch;await new Promise(r=>setTimeout(r,5))}throw Error("wait timeout")};
- return {call,status,wait,recipes:()=>recipes,paid:()=>paid,writes:()=>writes,cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
+ return {call,status,wait,recipes:()=>recipes,paid:()=>paid,writes:()=>writes,requests,cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
 }
 test("explicit budget confirmation, batch persisted, draft preview and manual publication, no later provider call",async()=>{
  const t=setup();try{
@@ -55,9 +55,29 @@ test("one paid QA correction with feedback and no second publication",async()=>{
   const t=setup({qaFail:true,alwaysFail});try{
    const b={ids:["recipe"],languages:["en"]};const p=(await t.call("post","/admin/standard-generation/plan",b)).data;
    assert.ok(p.estimate>p.initialEstimate);await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});const batch=await t.wait();
-   assert.equal(t.paid(),2);assert.equal(batch.jobs[0].attempts,2);assert.equal(t.writes(),0);
+   assert.equal(t.paid(),2);assert.match(JSON.parse(t.requests[1].messages[1].content).qaFeedback,/title contains Turkish text/);assert.equal(batch.jobs[0].attempts,2);assert.equal(t.writes(),0);
    assert.equal(batch.jobs[0].status,alwaysFail?"failed":"ready");
    if(alwaysFail)assert.match(batch.jobs[0].error,/title contains Turkish text/);
   }finally{t.cleanup()}
  }
+});
+
+test("Arepa cornmeal validates in all nine translated languages; wrong grain stays blocked",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const source={title:"Arepa",ingredients:["2 su bardağı ön pişirilmiş mısır unu"],steps:["Karıştır."]};
+ const languages={
+ en:["Arepa","2 cups pre-cooked cornmeal","Mix."],
+ de:["Arepa","2 Tassen vorgekochtes Maismehl","Mischen."],
+ fr:["Arepa","2 tasses de farine de maïs précuite","Mélanger."],
+ es:["Arepa","2 tazas de harina de maíz precocida","Mezclar."],
+ pt:["Arepa","2 xícaras de farinha de milho pré-cozida","Misture."],
+ ru:["Арепа","2 стакана предварительно приготовленной кукурузной муки","Смешайте."],
+ ar:["أريبا","كوبان من دقيق الذرة المطبوخ مسبقًا","اخلط."],
+ ja:["アレパ","加熱済みコーンミール 2カップ","混ぜる。"],
+ zh:["阿雷帕","2杯预煮玉米粉","混合。"]
+ };
+ for(const [lang,[title,ingredient,step]] of Object.entries(languages))assert.deepEqual(translationIssues(source,{title,ingredients:[ingredient],steps:[step]},lang),[],lang);
+ for(const ingredient of ["2 cups wheat flour","2 cups flour","2 cups cornstarch"])assert.match(translationIssues(source,{title:"Arepa",ingredients:[ingredient],steps:["Mix."]},"en").join(),/mistranslates corn flour/);
+ const plain={...source,ingredients:["2 su bardağı un"]};
+ assert.match(translationIssues(plain,{title:"Arepa",ingredients:["2 cups cornmeal"],steps:["Mix."]},"en").join(),/mistranslates flour/);
 });
