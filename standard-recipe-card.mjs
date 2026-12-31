@@ -50,7 +50,7 @@ export function canonicalPilotTranslation(value){
 }
 export function checkedPilotTranslation(raw,lang,record,validate){
  const src=sourceText(raw),v=canonicalPilotTranslation(record.pilotTranslation);
- if(record.translationSource!=="pilot"||record.semanticRevision!==semanticRevision(raw)||record.translationRevision!==translationRevision(v)||!src.title||!src.ingredients.length||!src.steps.length||v.ingredients.length!==src.ingredients.length||v.steps.length!==src.steps.length)throw Error("Pilot source or translation changed");
+ if(!["pilot","generated"].includes(record.translationSource)||record.semanticRevision!==semanticRevision(raw)||record.translationRevision!==translationRevision(v)||!src.title||!src.ingredients.length||!src.steps.length||v.ingredients.length!==src.ingredients.length||v.steps.length!==src.steps.length)throw Error("Pilot source or translation changed");
  const issues=validate(src,v,lang);
  if(issues.length)throw Error("Pilot translation validation failed");
  return v;
@@ -253,7 +253,7 @@ export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,m
   const mapped=mapRecipe(raw),photo=resolvePhoto(raw,mapped);
   if(!photo)throw Error("Published recipe photo unavailable");
   const saved=raw.standardCardLanguages?.[lang];
-  if(saved?.translationSource==="pilot"){
+  if(["pilot","generated"].includes(saved?.translationSource)){
    const v=checkedPilotTranslation(raw,lang,saved,validate),origin=resolveFlag(raw,v,lang),enriched=resolveMetadata(raw);
    const html=buildStandardCard({raw:{...enriched,region:v.region,relatedCountryRegion:v.region},localized:v,lang,photo,flag:origin.flag,countryLabel:origin.label,assetBase});
    return {html,revision:fullRevision(enriched,photo),semanticRevision:semanticRevision(raw),translationRevision:translationRevision(v),pilotRecord:saved};
