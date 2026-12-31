@@ -83,9 +83,9 @@ test("stale stored translation after semantic edit falls back instead of showing
  assert.throws(()=>readyTranslation({raw,localized:loc,lang:"en",recipeSteps:steps,validate,provider:"local"}));
 });
 
-test("footer is outside the only scroll container and full card uses viewport height",()=>{
+test("footer is outside reading scroller and full card uses viewport height",()=>{
  const raw=sample();const html=buildStandardCard({raw,localized:sourceText(raw),lang:"tr",photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Türkiye"});
- assert.match(html,/<\/div><footer class="nk-std-footer">/);
+ assert.match(html,/<\/div><\/div><footer class="nk-std-footer">/);
  assert.match(html,/height:calc\(100dvh - var\(--nk-header-offset,60px\)\)/);
  assert.match(html,/\.nk-std-scroll\{flex:1 1 0;min-height:0;overflow:auto/);
 });
@@ -308,5 +308,19 @@ test("localized amounts retain their digits, fractions and units in the shared c
   const raw=sample();const html=buildStandardCard({raw,localized:{title:"Recipe",ingredients:[original],steps:["Mix"]},lang,photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Country"});
   const row='<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+escape(amount)+'</span><span>'+escape(name)+'</span></li>';
   assert.ok(html.includes(row),lang+": "+original);
+ }
+});
+
+ test("small screens scroll the original title, photo, stats and recipe together; footer is outside, desktop and print preserved",()=>{
+ for(const lang of Object.keys(CARD_LABELS)){
+  const raw=sample();const html=buildStandardCard({raw,localized:sourceText(raw),lang,photo:raw.image,assetBase:"https://api.example.com",countryLabel:"Türkiye"});
+  const body=html.indexOf('<div class="nk-std-body">'),header=html.indexOf('<header class="nk-std-fixed">'),photo=html.indexOf('<details class="nk-std-photo-zoom">'),stats=html.indexOf('<div class="nk-std-stats">'),scroll=html.indexOf('<div class="nk-std-scroll">'),footer=html.indexOf('<footer class="nk-std-footer">');
+  assert.ok(body>=0&&body<header&&header<photo&&photo<stats&&stats<scroll&&scroll<footer);
+  assert.match(html,/<\/div><\/div><footer class="nk-std-footer">/);
+  assert.match(html,/\.nk-std-body\{display:contents\}/);
+  assert.match(html,/@media\(max-width:580px\),\(max-height:560px\)\{\s*\.nk-std-card>\.nk-std-body\{display:block;flex:1 1 0;min-height:0;overflow-y:auto;overscroll-behavior:contain\}/);
+  assert.match(html,/\.nk-std-body>\.nk-std-scroll\{overflow:visible;mask-image:none;-webkit-mask-image:none;scrollbar-gutter:auto\}/);
+  assert.match(html,/@media print\{\.nk-std-card>\.nk-std-body\{display:contents;overflow:visible\}/);
+  assert.match(html,/\.nk-std-preview \.nk-std-card>\.nk-std-body\{display:contents;overflow:visible\}/);
  }
 });
