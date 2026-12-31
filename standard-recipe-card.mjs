@@ -38,6 +38,23 @@ export function fullRevision(raw,photo) {
 }
 export const translationRevision=localized=>digest(localized);
 export const standardActive=(raw,lang)=>validLang(lang)&&raw?.standardCardLanguages?.[lang]?.version===STANDARD_CARD_VERSION;
+// Published pilot translations are reused verbatim; no translation provider is called.
+export function canonicalPilotTranslation(value){
+ if(!value||typeof value.title!=="string"||!value.title.trim()||!Array.isArray(value.ingredients)||!Array.isArray(value.steps)||![...value.ingredients,...value.steps].every(x=>typeof x==="string"&&x.trim()))throw Error("Invalid pilot translation");
+ const out={title:value.title,ingredients:value.ingredients.slice(),steps:value.steps.slice()};
+ for(const k of ["country","category","region"]){
+  if(value[k]!=null&&typeof value[k]!=="string")throw Error("Invalid pilot metadata");
+  out[k]=value[k]||"";
+ }
+ return out;
+}
+export function checkedPilotTranslation(raw,lang,record,validate){
+ const src=sourceText(raw),v=canonicalPilotTranslation(record.pilotTranslation);
+ if(record.translationSource!=="pilot"||record.semanticRevision!==semanticRevision(raw)||record.translationRevision!==translationRevision(v)||!src.title||!src.ingredients.length||!src.steps.length||v.ingredients.length!==src.ingredients.length||v.steps.length!==src.steps.length)throw Error("Pilot source or translation changed");
+ const issues=validate(src,v,lang);
+ if(issues.length)throw Error("Pilot translation validation failed");
+ return v;
+}
 export function readyTranslation({raw,localized,lang,recipeSteps,validate,provider}) {
  const src=sourceText(raw);
  if(!src.title||!src.ingredients.length||!src.steps.length)throw Error("Recipe source incomplete");
@@ -235,6 +252,12 @@ export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,m
  const make=async(raw,lang)=>{
   const mapped=mapRecipe(raw),photo=resolvePhoto(raw,mapped);
   if(!photo)throw Error("Published recipe photo unavailable");
+  const saved=raw.standardCardLanguages?.[lang];
+  if(saved?.translationSource==="pilot"){
+   const v=checkedPilotTranslation(raw,lang,saved,validate),origin=resolveFlag(raw,v,lang),enriched=resolveMetadata(raw);
+   const html=buildStandardCard({raw:{...enriched,region:v.region,relatedCountryRegion:v.region},localized:v,lang,photo,flag:origin.flag,countryLabel:origin.label,assetBase});
+   return {html,revision:fullRevision(enriched,photo),semanticRevision:semanticRevision(raw),translationRevision:translationRevision(v),pilotRecord:saved};
+  }
   const loc=await localize(mapped,lang);
   const lines=readyTranslation({raw,localized:loc,lang,recipeSteps,validate,provider:provider()});
   const origin=resolveFlag(raw,loc,lang);
@@ -264,7 +287,7 @@ export function mountStandardCardRoutes(app,{readRecipes,writeRecipes,localize,m
   if(!preview||preview.expires<Date.now()||preview.id!==String(req.params.id)||preview.lang!==lang)return failure(res,409,"Preview expired or mismatched");
   const list=readRecipes(),raw=find(req.params.id,list);
   if(!raw||fullRevision(resolveMetadata(raw),resolvePhoto(raw,mapRecipe(raw)))!==preview.revision)return failure(res,409,"Recipe or photo changed; preview again");
-  raw.standardCardLanguages={...(raw.standardCardLanguages||{}),[lang]:{version:STANDARD_CARD_VERSION,approvedAt:new Date().toISOString(),semanticRevision:preview.semanticRevision,translationRevision:preview.translationRevision}};
+  raw.standardCardLanguages={...(raw.standardCardLanguages||{}),[lang]:{...(preview.pilotRecord||{}),version:STANDARD_CARD_VERSION,approvedAt:new Date().toISOString(),semanticRevision:preview.semanticRevision,translationRevision:preview.translationRevision}};
   // Preserve all legacy URLs, files and statuses. No old-card writer is called.
   writeRecipes(list,{reason:"standard-card-approve-"+lang});
   previews.delete(token);

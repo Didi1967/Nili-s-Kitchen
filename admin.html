@@ -1846,7 +1846,32 @@ async function openStandardCardPilotReview(){
   if(!response.ok||!data.success)throw Error(data.error||"Pilot yüklenemedi");
   if(!modal.isConnected)return;
   const labels={tr:"Türkçe",en:"İngilizce",de:"Almanca",fr:"Fransızca",es:"İspanyolca",pt:"Portekizce",ru:"Rusça",ar:"Arapça",ja:"Japonca",zh:"Çince"};
-  content.innerHTML='<p style="margin:8px 0;font-size:13px">'+data.count+' kart · Sadece inceleme, üretim veya onay yok.</p><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px"><label>Yemek<select data-dish style="display:block;width:100%"></select></label><label>Dil<select data-lang style="display:block;width:100%"></select></label></div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><p data-state role="status" style="margin:0;font-size:13px"></p><button type="button" class="primary" data-fullscreen disabled>Tam ekran</button></div><iframe title="Pilot tarif kartı" sandbox="allow-same-origin" style="display:block;width:100%;height:74vh;border:0;background:#fffaf3"></iframe>';
+  content.innerHTML='<p style="margin:8px 0;font-size:13px">'+data.count+' kart · Mevcut çevirileri kullan; yeni üretim yok.</p><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0"><button type="button" class="primary" data-activate disabled>100 kartı siteye bağla</button><span data-activation role="status" style="font-size:13px">Aktivasyon kontrol ediliyor…</span></div><div data-errors style="font-size:12px;color:#8b3020"></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px"><label>Yemek<select data-dish style="display:block;width:100%"></select></label><label>Dil<select data-lang style="display:block;width:100%"></select></label></div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0"><p data-state role="status" style="margin:0;font-size:13px"></p><button type="button" class="primary" data-fullscreen disabled>Tam ekran</button></div><iframe title="Pilot tarif kartı" sandbox="allow-same-origin" style="display:block;width:100%;height:74vh;border:0;background:#fffaf3"></iframe>';
+  const activate=content.querySelector("[data-activate]"),activation=content.querySelector("[data-activation]"),errors=content.querySelector("[data-errors]");
+  let activationPlan=null;
+  const checkActivation=async(message="")=>{
+   activate.disabled=true;activation.textContent="100 kart doğrulanıyor…";errors.textContent="";
+   try{
+    const response=await adminFetch(API_BASE+"/admin/standard-card-pilot/activation");
+    const info=await response.json();if(!response.ok||!info.success)throw Error(info.error||"Kontrol başarısız");
+    activationPlan=info;
+    activation.textContent=(message?message+" · ":"")+info.ready+"/100 hazır · "+info.active+"/100 sitede aktif";
+    if(info.errors?.length)errors.textContent=info.errors.map(e=>e.id+" "+e.lang+": "+e.reason).join(" | ");
+    activate.disabled=!info.token||info.ready!==100||info.active===100;
+    if(info.active===100)activate.textContent="100 kart sitede aktif";
+   }catch(e){activation.textContent=e.message||"Kontrol başarısız";}
+  };
+  activate.onclick=async()=>{
+   if(!activationPlan?.token||activate.disabled)return;
+   if(!confirm("10 yemeğin 10 dildeki 100 hazır kartını sitede etkinleştirmek istiyor musunuz? Yeni üretim yapılmayacak."))return;
+   activate.disabled=true;activation.textContent="Kartlar siteye bağlanıyor…";
+   try{
+    const response=await adminFetch(API_BASE+"/admin/standard-card-pilot/activate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirmCount:100,token:activationPlan.token})});
+    const result=await response.json();if(!response.ok||!result.success)throw Error(result.error||"Aktivasyon başarısız");
+    await checkActivation("100 kart başarıyla bağlandı");
+   }catch(e){activation.textContent=e.message;activate.disabled=true;activationPlan=null;await checkActivation(e.message);}
+  };
+  checkActivation();
   const dish=content.querySelector("[data-dish]"),lang=content.querySelector("[data-lang]"),state=content.querySelector("[data-state]"),frame=content.querySelector("iframe");
   for(const r of data.recipes){const option=document.createElement("option");option.value=r.id;option.textContent=r.title;dish.appendChild(option);}
   const fullButton=content.querySelector("[data-fullscreen]");
