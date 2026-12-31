@@ -1,6 +1,7 @@
 import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
 import {createCardMetadataResolver,CALORIE_HEADERS,servingCalories} from "./standard-card-metadata.mjs";
 import {mountCardMetadataReview} from "./card-metadata-review.mjs";
+import {mountStandardGeneration} from "./standard-card-generation.mjs";
 import {mountStandardCardPilotReview} from "./standard-card-pilot-review.mjs";
 import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
@@ -5974,6 +5975,7 @@ mountStandardCardRoutes(app,{
   provider:()=>String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase(),
   enabled:()=>process.env.NILI_STANDARD_CARDS_DISABLED!=="1"
 });
+mountStandardGeneration(app,{requireAdmin,file:storagePath("ai-private","standard-card-generation.json"),readRecipes:readApprovedRecipes,writeRecipes:writeApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,resolvePhoto:standardCardPhoto,resolveFlag:standardCardOrigin,resolveMetadata:resolveStandardCardMetadata,assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com",validate:nkTranslationIssues});
 mountStandardCardPilotReview(app,{writeRecipes:writeApprovedRecipes,validate:nkTranslationIssues,resolveMetadata:resolveStandardCardMetadata,requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
   readRecipes:readApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,resolvePhoto:standardCardPhoto,
   resolveFlag:standardCardOrigin,assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com"});
