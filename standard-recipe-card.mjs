@@ -108,12 +108,49 @@ const EXTRA_LABELS=Object.freeze({
  ja:["盛り付けの提案","その他の情報","アレルゲン","1人分のカロリー","合計時間","温度","原文 (TR)"],
  zh:["佐餐建议","其他信息","过敏原","每份热量","总时间","温度","原始记录 (TR)"]
 });
+// Exact source-bound translations; changing the approved text invalidates these entries.
+const EXTRA_TRANSLATIONS=Object.freeze({
+ "Belirtilen malzemelerde zorunlu ana alerjen yok; kıyma ve salçanın ambalaj etiketi kontrol edilmeli.":{
+  en:"No major allergens requiring declaration are present in the listed ingredients; check the packaging labels of the minced meat and tomato paste.",
+  de:"Die aufgeführten Zutaten enthalten keine deklarationspflichtigen Hauptallergene; die Verpackungsetiketten des Hackfleischs und Tomatenmarks sind zu prüfen.",
+  fr:"Les ingrédients indiqués ne contiennent pas d’allergènes majeurs à déclaration obligatoire ; vérifier les étiquettes de la viande hachée et du concentré de tomate.",
+  es:"Los ingredientes indicados no contienen alérgenos principales de declaración obligatoria; comprobar las etiquetas de la carne picada y el concentrado de tomate.",
+  pt:"Os ingredientes indicados não contêm alergénios principais de declaração obrigatória; verificar os rótulos da carne picada e do concentrado de tomate.",
+  ru:"В указанных ингредиентах нет основных аллергенов, подлежащих обязательному указанию; проверьте этикетки на упаковках фарша и томатной пасты.",
+  ar:"لا تحتوي المكونات المذكورة على مسببات الحساسية الرئيسية التي يجب التصريح عنها؛ يجب التحقق من ملصقات عبوات اللحم المفروم ومعجون الطماطم.",
+  ja:"記載された材料には表示義務のある主要アレルゲンはありません。ひき肉とトマトペーストの包装表示を確認してください。",
+  zh:"所列食材不含必须标注的主要过敏原；请检查绞肉和番茄膏的包装标签。"
+ },
+ "Şehriyeli pirinç pilavı, cacık ve maydanozla sıcak servis edin.":{
+  en:"Serve hot with rice pilaf with vermicelli, cacık (cucumber yogurt) and parsley.",
+  de:"Heiß mit Reis-Pilaw mit Fadennudeln, Cacık (Gurkenjoghurt) und Petersilie servieren.",
+  fr:"Servir chaud avec du riz pilaf aux vermicelles, du cacık (yaourt au concombre) et du persil.",
+  es:"Servir caliente con arroz pilaf con fideos, cacık (yogur con pepino) y perejil.",
+  pt:"Servir quente com arroz pilaf com aletria, cacık (iogurte com pepino) e salsa.",
+  ru:"Подавайте горячим с рисовым пилавом с вермишелью, джаджиком (йогуртом с огурцом) и петрушкой.",
+  ar:"يُقدّم ساخناً مع أرز بالشعيرية وجاجيك (لبن بالخيار) والبقدونس.",
+  ja:"温かいうちに、細麺入りライスピラフ、ジャジュク（キュウリ入りヨーグルト）、パセリを添えて提供してください。",
+  zh:"趁热搭配细面米饭、黄瓜酸奶和欧芹食用。"
+ }
+});
+const ALLERGEN_PENDING=Object.freeze({
+ en:"Allergen translation unavailable. Check the original information and ingredient labels before eating.",
+ de:"Allergenübersetzung nicht verfügbar. Vor dem Verzehr die Originalangaben und Zutatenetiketten prüfen.",
+ fr:"Traduction des allergènes indisponible. Vérifier les informations originales et les étiquettes avant consommation.",
+ es:"Traducción de alérgenos no disponible. Consulte la información original y las etiquetas antes de consumir.",
+ pt:"Tradução de alergénios indisponível. Consulte a informação original e os rótulos antes de consumir.",
+ ru:"Перевод сведений об аллергенах недоступен. Перед употреблением проверьте исходную информацию и этикетки.",
+ ar:"ترجمة معلومات الحساسية غير متاحة. تحقّق من المعلومات الأصلية وملصقات المكونات قبل تناول الطعام.",
+ ja:"アレルゲン情報の翻訳は未提供。食べる前に原文と材料の表示を確認してください。",
+ zh:"过敏原信息译文暂不可用。食用前请核对原始信息和食材标签。"
+});
 function currentExtraText(raw,localized,lang,field){
  const value=clean(raw[field]);if(!value)return "";
  if(lang==="tr")return value;
  const candidate=raw.localizations?.[lang]||{};
- if(clean(candidate[field+"Source"])===value&&clean(candidate[field]))return clean(candidate[field]);
- if(clean(localized[field+"Source"])===value&&clean(localized[field]))return clean(localized[field]);
+ if(clean(candidate[field+"Source"])===value&&clean(candidate[field])&&clean(candidate[field])!==value)return clean(candidate[field]);
+ if(clean(localized[field+"Source"])===value&&clean(localized[field])&&clean(localized[field])!==value)return clean(localized[field]);
+ if(Object.hasOwn(EXTRA_TRANSLATIONS,value)&&Object.hasOwn(EXTRA_TRANSLATIONS[value],lang))return EXTRA_TRANSLATIONS[value][lang];
  if(field==="servingSuggestion"){
   const normalized=v=>clean(v).replace(/[.!?]+$/,"").trim();
   const idx=sourceText(raw).steps.findIndex(step=>normalized(step)===normalized(value));
@@ -127,7 +164,7 @@ function renderExtraCardInfo(raw,localized,lang,l){
  const translatedAllergens=currentExtraText(raw,localized,lang,"allergens");
  const calories=clean(raw.caloriesPerServing??raw.kcalPerServing);
  const calorieLabel=/^\d+(?:[.,]\d+)?\s*(?:kcal)?$/i.test(calories)?calories.replace(/\s*kcal$/i,"")+" kcal":"";
- const rows=[[x[2],translatedAllergens||recordAllergens,recordAllergens&&!translatedAllergens&&lang!=="tr",5],[x[3],calorieLabel,false,6]].filter(([,v])=>v);
+ const rows=[[x[2],translatedAllergens||(recordAllergens?ALLERGEN_PENDING[lang]:""),false,5],[x[3],calorieLabel,false,6]].filter(([,v])=>v);
  const serve=serving?'<section class="nk-std-serving"><h2>'+esc(x[0])+'</h2><p>'+esc(serving)+'</p></section>':"";
  const other=rows.length?'<section class="nk-std-extra" aria-label="'+esc(x[1])+'">'+rows.map(([label,value,original,icon])=>'<div class="nk-std-stat">'+icons[icon]+'<div><small>'+esc(label)+'</small><strong>'+(original?'<span lang="tr">'+esc(value)+'</span>':esc(value))+'</strong>'+(original?'<small>'+esc(x[6])+'</small>':"")+'</div></div>').join("")+'</section>':"";
  return serve+other;
@@ -251,8 +288,9 @@ export function buildStandardCard({raw,localized,lang,photo,flag,assetBase,count
  const ingredientList=localized.ingredients.map(v=>{const [amount,name]=splitIngredient(v,lang);return '<li><span class="nk-std-amount"'+(amount?'':' aria-hidden="true"')+'>'+esc(amount)+'</span><span>'+esc(name)+'</span></li>'}).join("");
  const instructions=localized.steps.map((v,i)=>'<li><span class="nk-std-num">'+String(i+1).padStart(2,"0")+'</span><span>'+esc(v)+'</span></li>').join("");
  const source=clean(raw.sourceUrl||raw.verificationSource);
- const sourceHref=/^https?:\/\//i.test(source)?absoluteAsset(source,assetBase):(/^https?:\/\//i.test(clean(raw.sourceUrl))?absoluteAsset(raw.sourceUrl,assetBase):"");
- const sourceHTML=source&&!/^(?:Nili[’\x27]s Kitchen|Nili[’\x27]s Kitchen AI)$/i.test(source)&&!/^https?:\/\/(?:[^/]+\.)?niliskitchen\.com(?:[/:?#]|$)/i.test(source)?'<div class="nk-std-source"><strong>'+esc(l[6])+': </strong>'+(sourceHref?'<a href="'+esc(sourceHref)+'" target="_blank" rel="noopener noreferrer">'+esc(source)+'</a>':esc(source))+'</div>':"";
+ const links=[...new Set((source.match(/https?:\/\/[^\s<>]+?(?=https?:\/\/|\s|$)/gi)||[]).map(v=>absoluteAsset(v,assetBase)).filter(Boolean).filter(v=>!/^https?:\/\/(?:[^/]+\.)?niliskitchen\.com(?:[/:?#]|$)/i.test(v)))];
+ const plain=lang==="tr"&&!links.length&&!/^https?:\/\//i.test(source)&&!/^(?:Nili[’\x27]s Kitchen|Nili[’\x27]s Kitchen AI)$/i.test(source)?source:"";
+ const sourceHTML=links.length||plain?'<div class="nk-std-source"><strong>'+esc(l[6])+': </strong>'+(links.length?links.map(url=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(url)+'</a>').join('<br>'):esc(plain))+'</div>':"";
  return '<style>'+STANDARD_CARD_CSS+'</style><article class="nk-std-card" lang="'+esc(lang)+'" dir="'+(lang==="ar"?"rtl":"ltr")+'"><div class="nk-std-body"><header class="nk-std-fixed"><div class="nk-std-heading"><div><div class="nk-std-country">'+(flagUrl?'<img src="'+esc(flagUrl)+'" alt="">':'')+'<span>'+esc(country)+'</span></div><h1>'+esc(title)+'</h1>'+(subtitle?'<p class="nk-std-sub">'+esc(subtitle)+'</p>':'')+'</div><img class="nk-std-logo" src="'+esc(logo)+'" alt="Nili’s Kitchen"></div><details class="nk-std-photo-zoom"><summary aria-label="'+esc({tr:"Yemek fotoğrafını aç veya kapat",en:"Expand or close food photo",de:"Foto öffnen oder schließen",fr:"Agrandir ou fermer la photo",es:"Ampliar o cerrar foto",pt:"Ampliar ou fechar foto",ru:"Увеличить или закрыть фото",ar:"تكبير الصورة أو إغلاقها",ja:"料理写真を拡大または閉じる",zh:"放大或关闭菜品照片"}[lang])+'"><img class="nk-std-food" src="'+esc(image)+'" alt="'+esc(title)+'"></summary></details><div class="nk-std-stats">'+stats+'</div></header><div class="nk-std-scroll"><div class="nk-std-cols"><section class="nk-std-ingredients"><h2>'+esc(l[4])+'</h2><ul>'+ingredientList+'</ul></section><section class="nk-std-method"><h2>'+esc(l[5])+'</h2><ol>'+instructions+'</ol></section></div>'+renderExtraCardInfo(raw,localized,lang,l)+sourceHTML+'</div></div><footer class="nk-std-footer"><div class="nk-std-brand"><img src="'+esc(logo)+'" alt=""><strong>NILI’S KITCHEN</strong><span>· '+esc(l[7])+'</span></div><span>© '+new Date().getFullYear()+' · '+esc(l[8])+'</span></footer></article>';
 }
 
