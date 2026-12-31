@@ -954,7 +954,7 @@ function publicListTitleFields(title,lang){
 }
 async function localizeFeaturedTitles(recipes,lang){
   const titles=await resolvePublicListTitles(recipes,lang);
-  return recipes.map((recipe,index)=>({...recipe,...publicListTitleFields(titles[index],lang),_localizedLang:lang,_detailsLocalized:false}));
+  return recipes.map((recipe,index)=>({...recipe,...publicListTitleFields(titles[index],lang),...publicCountryFields(recipe,lang),_localizedLang:lang,_detailsLocalized:false}));
 }
 
 async function translateRecipeTitlesBatch(items, lang){
@@ -2010,6 +2010,7 @@ function mapNiliDiscoveryRecipe(recipe){
     mediaUrls,
     cuisine:cuisineValue,
     country:recipe.country || recipe.cuisine || "",
+    countryCode:recipe.countryCode||recipe.countryIso2||"",
     cuisineKey:resolvePriorityCuisineKey(cuisineValue),
     category:recipe.category || recipe.dishType || recipe.type || "",
     dishType:recipe.dishType || recipe.type || recipe.category || "",
@@ -2589,7 +2590,11 @@ function storedRecipeLocalization(recipe, lang){
     : null;
 }
 
-async function localizeRecipeCollection(recipes, lang, options = {}){
+async function localizeRecipeCollection(recipes,lang,options={}){
+  const rows=await localizeRecipeCollectionBase(recipes,lang,options);
+  return rows.map((row,index)=>({...row,...publicCountryFields(recipes[index]||row,lang)}));
+}
+async function localizeRecipeCollectionBase(recipes, lang, options = {}){
   const includeDetails = options.includeDetails !== false;
   const sourceRecipes = Array.isArray(recipes) ? recipes : [];
   const targets = sourceRecipes
@@ -3034,7 +3039,7 @@ app.post("/localize-recipe-detail",async(req,res)=>{
     }
     const result=await localizeRecipeDetailAtomic(recipe,lang);
     if(result._translationUnavailable||result._localizedLang!==lang)return res.status(503).json({error:"Selected language unavailable"});
-    return res.json({recipe:result});
+    return res.json({recipe:{...result,...publicCountryFields(recipe,lang)}});
   }catch(error){
     console.log("RECIPE DETAIL TRANSLATE FAILED:",error.message);
     return res.status(503).json({error:"Complete recipe translation failed"});
@@ -3084,7 +3089,7 @@ app.get("/public-recipe/:id",async(req,res)=>{
 
     const localizedRecipe = await localizeRecipeDetailAtomic(recipe, lang);
     if(localizedRecipe._translationUnavailable||localizedRecipe._localizedLang!==lang)return res.status(503).json({error:"Selected language unavailable"});
-    return res.json({recipe:localizedRecipe});
+    return res.json({recipe:{...localizedRecipe,...publicCountryFields(recipe,lang)}});
   }catch(error){
     console.log("PUBLIC RECIPE LOAD FAILED:",error.message);
     const details=String(error?.message || error);
@@ -3236,6 +3241,7 @@ app.post("/nili-recipe-archive",async(req,res)=>{
       },
       filters:{
         cuisines:optionValues(recipe=>recipe.country || recipe.cuisine),
+        cuisineLabels:Object.fromEntries(optionValues(recipe=>recipe.country || recipe.cuisine).map(value=>[value,canonicalCountryName(canonicalCountryCode({country:value}),lang)||value])),
         categories:optionValues(recipe=>recipe.dishType || recipe.category),
         creators:optionValues(recipe=>recipe.creatorUsername || "Nili's Kitchen")
       }
@@ -3260,7 +3266,7 @@ app.post("/public-recipe-labels",async(req,res)=>{
     const rows=readApprovedRecipes().filter(r=>set.has(String(r.id))&&r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted).map(mapNiliDiscoveryRecipe);
     const labels=await localizeFeaturedTitles(rows,lang);
     res.set("Cache-Control","no-store");
-    return res.json({recipes:labels.map(r=>({id:r.id,sourceId:r.sourceId,title:r.title,_titleLocalized:r._titleLocalized,_localizedLang:lang,_detailsLocalized:false}))});
+    return res.json({recipes:labels.map(r=>({id:r.id,sourceId:r.sourceId,title:r.title,...publicCountryFields(r,lang),_titleLocalized:r._titleLocalized,_localizedLang:lang,_detailsLocalized:false}))});
   }catch{return res.status(503).json({error:"Selected language unavailable"});}
 });
 app.get("/world-recipe-options", (req,res) => {
@@ -6010,13 +6016,62 @@ const standardFlagRules = [
   ["arab",/levant|orta dogu|middle east|korfez|arab/],["eu",/balkan|avrupa|europe|iskandinav/],
   ["un",/bati afrika|guney asya|guneydogu asya|orta asya|dogu ve guneydogu asya|and bolgesi/]
 ];
-function standardCardOrigin(raw,localized,lang) {
-  const identity=String(raw.country||raw.cuisine||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("tr-TR").replace(/ı/g,"i");
-  const explicit=String(raw.countryCode||raw.countryIso2||"").toLowerCase();
+const canonicalPriorityCountryLabels = {
+  turkey:{tr:"Türkiye",en:"Türkiye",de:"Türkei",fr:"Turquie",es:"Turquía",pt:"Turquia",ru:"Турция",ar:"تركيا",ja:"トルコ",zh:"土耳其"},
+  italy:{tr:"İtalya",en:"Italy",de:"Italien",fr:"Italie",es:"Italia",pt:"Itália",ru:"Италия",ar:"إيطاليا",ja:"イタリア",zh:"意大利"},
+  mexico:{tr:"Meksika",en:"Mexico",de:"Mexiko",fr:"Mexique",es:"México",pt:"México",ru:"Мексика",ar:"المكسيك",ja:"メキシコ",zh:"墨西哥"},
+  india:{tr:"Hindistan",en:"India",de:"Indien",fr:"Inde",es:"India",pt:"Índia",ru:"Индия",ar:"الهند",ja:"インド",zh:"印度"},
+  china:{tr:"Çin",en:"China",de:"China",fr:"Chine",es:"China",pt:"China",ru:"Китай",ar:"الصين",ja:"中国",zh:"中国"},
+  japan:{tr:"Japonya",en:"Japan",de:"Japan",fr:"Japon",es:"Japón",pt:"Japão",ru:"Япония",ar:"اليابان",ja:"日本",zh:"日本"},
+  france:{tr:"Fransa",en:"France",de:"Frankreich",fr:"France",es:"Francia",pt:"França",ru:"Франция",ar:"فرنسا",ja:"フランス",zh:"法国"},
+  greece:{tr:"Yunanistan",en:"Greece",de:"Griechenland",fr:"Grèce",es:"Grecia",pt:"Grécia",ru:"Греция",ar:"اليونان",ja:"ギリシャ",zh:"希腊"},
+  thailand:{tr:"Tayland",en:"Thailand",de:"Thailand",fr:"Thaïlande",es:"Tailandia",pt:"Tailândia",ru:"Таиланд",ar:"تايلاند",ja:"タイ",zh:"泰国"},
+  usa:{tr:"ABD",en:"USA",de:"USA",fr:"États-Unis",es:"EE. UU.",pt:"EUA",ru:"США",ar:"أمريكا",ja:"アメリカ",zh:"美国"}
+};
+const canonicalPriorityCountryKeys={tr:"turkey",it:"italy",mx:"mexico",in:"india",cn:"china",jp:"japan",fr:"france",gr:"greece",th:"thailand",us:"usa"};
+// ISO 3166-1 alpha-2 codes; labels come from the server's locale data.
+const canonicalIsoCodes=new Set("ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw xk".split(" "));
+let canonicalCountryExactNames;
+function countryIdentityText(value){return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/ı/g,"i").trim();}
+function exactCountryCode(value){
+ if(!canonicalCountryExactNames){
+  canonicalCountryExactNames=new Map();
+  for(const lang of ["tr","en"]){
+   const display=new Intl.DisplayNames([lang],{type:"region",fallback:"none"});
+   for(const code of canonicalIsoCodes){
+    const name=countryIdentityText(display.of(code.toUpperCase()));
+    if(name)canonicalCountryExactNames.set(name,canonicalCountryExactNames.has(name)&&canonicalCountryExactNames.get(name)!==code?"":code);
+   }
+  }
+ }
+ return canonicalCountryExactNames.get(value)||"";
+}
+function canonicalCountryCode(raw) {
+  const explicit=String(raw.countryCode||raw.countryIso2||raw._countryCode||"").toLowerCase();
+  if(canonicalIsoCodes.has(explicit))return explicit;
+  const identity=countryIdentityText(raw.country||raw.cuisine||raw._flagOrigin);
+  // Prefer a recognized primary country over words in a region descriptor.
+  const primary=identity.split("·")[0].trim();
+  const iso=exactCountryCode(primary);if(iso)return iso;
+  const aliases={tr:/^(?:turkiye|turkey|turkish|turk)$/,us:/^(?:usa|us|united states(?: of america)?|abd|american|amerika)$/,it:/^(?:italy|italian|italya)$/,mx:/^(?:mexico|meksika|mexican)$/,in:/^(?:india|indian|hindistan)$/,cn:/^(?:china|chinese|cin)$/,jp:/^(?:japan|japanese|japonya)$/,fr:/^(?:france|french|fransa)$/,gr:/^(?:greece|greek|yunanistan)$/,th:/^(?:thailand|thai|tayland)$/};
+  const exact=Object.entries(aliases).find(([,rx])=>rx.test(primary));
+  if(exact)return exact[0];
   const matches=[...new Set(standardFlagRules.filter(([,rx])=>rx.test(identity)).map(([code])=>code).filter(code=>/^[a-z]{2}$/.test(code)&&!["eu","un"].includes(code)))];
-  const code=/^[a-z]{2}$/.test(explicit)?explicit:matches.length===1?matches[0]:"";
-  let label=String(localized.country||localized.cuisine||raw.country||raw.cuisine||"");
-  if(code){try{label=new Intl.DisplayNames([lang],{type:"region"}).of(code.toUpperCase())||label}catch{}}
+  return matches.length===1?matches[0]:"";
+}
+function canonicalCountryName(code,lang){
+  if(!code)return "";
+  const fixed=canonicalPriorityCountryLabels[canonicalPriorityCountryKeys[code]]?.[lang];
+  if(fixed)return fixed;
+  try{const label=new Intl.DisplayNames([lang],{type:"region",fallback:"none"}).of(code.toUpperCase());return label||"";}catch{return "";}
+}
+function publicCountryFields(raw,lang){
+  const code=canonicalCountryCode(raw),label=canonicalCountryName(code,lang);
+  return label?{_countryCode:code,_countryLabel:label,_countryLabelLang:lang,country:label}:{_countryCode:"",_countryLabel:"",_countryLabelLang:lang};
+}
+function standardCardOrigin(raw,localized,lang) {
+  const code=canonicalCountryCode(raw);
+  const label=canonicalCountryName(code,lang)||String(localized.country||localized.cuisine||(lang==="tr"?(raw.country||raw.cuisine):"")||"");
   const flag=code&&fs.existsSync(path.join(__dirname,"flags","countries",code+".svg"))?"/flags/countries/"+code+".svg":"";
   return {label,flag};
 }

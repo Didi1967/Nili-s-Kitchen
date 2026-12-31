@@ -238,7 +238,8 @@ function renderMealPlan(payload){
     const recipe=item.recipe || {};
     const ingredients=planRecipeIngredients(recipe);
     const image=resolvePlanImage(recipe.mediaUrl || recipe.image || recipe.fullImage);
-    const country=recipe.country || recipe.cuisine || "";
+    const rawCountry=recipe.country||recipe.cuisine||"";
+    const country=recipe._countryLabelLang===planLang&&recipe._countryLabel?recipe._countryLabel:planLang==="en"&&/^(?:Turkey|Türkiye|Turkish)$/i.test(rawCountry)?"Türkiye":rawCountry;
     return `
       <article class="plan-day-card">
         <div class="plan-day-image">

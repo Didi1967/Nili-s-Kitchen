@@ -10,6 +10,7 @@ function harness({provider="openai",answers=[],approved=[]}={}){
   recipeTranslationCache:new Map(),readApprovedRecipes:()=>approved,standardActive:(raw,lang)=>!!raw.standardCardLanguages?.[lang],checkedPilotTranslation:(raw,lang,record)=>{if(record.stale)throw Error("stale");return record.pilotTranslation;},
   recipeNeedsLocalization:(r,l)=>r.source==="nili_creator"?l!=="tr":l!=="en",isNiliStoredRecipe:r=>r.source==="nili_creator",
   storedRecipeLocalization:(r,l)=>r.localizations?.[l]||null,getTargetLanguageName:l=>l,openai:{chat:{completions:{create:async()=>{calls++;let answer=answers.shift();if(answer instanceof Error)throw answer;return {choices:[{message:{content:JSON.stringify(answer)}}]};}}}}});
+ vm.runInContext(server.slice(server.indexOf("const standardFlagRules ="),server.indexOf("function standardCardPhoto(")),ctx);
  vm.runInContext(server.slice(server.indexOf("const PUBLIC_RECIPE_TITLE_FALLBACK"),server.indexOf("async function localizeIngredientArray")),ctx);
  return {featured:vm.runInContext("localizeFeaturedTitles",ctx),calls:()=>calls};
 }
@@ -40,7 +41,7 @@ test("mobile uses only current language cache and single title-localized request
  const cache=new Map(),grid={innerHTML:""},render=[],requests=[];
  const ctx=vm.createContext({Map,Array,JSON,String,Date,AbortController,setTimeout,clearTimeout,currentLang:"en",currentMobileNiliPicks:[],document:{getElementById:()=>grid},window:{innerWidth:400,API_BASE:"https://example.test"},localStorage:{getItem:k=>cache.get(k),setItem:(k,v)=>cache.set(k,v)},t:k=>k,console:{warn(){}},renderMobileNiliPicks:rows=>render.push(rows),fetch:async(url,opts)=>{requests.push(JSON.parse(opts.body));return {ok:true,json:async()=>({recipes:[{title:"Stuffed Eggplant",_titleLocalized:true,_localizedLang:"en"}]})}}});
  vm.runInContext(app.slice(first,last),ctx);
- cache.set("nili-mobile-picks-v4-en",JSON.stringify({recipes:[{title:"Karnıyarık",_localizedLang:"tr",_titleLocalized:true}]}));
+ cache.set("nili-mobile-picks-v5-en",JSON.stringify({recipes:[{title:"Karnıyarık",_localizedLang:"tr",_titleLocalized:true}]}));
  await vm.runInContext("loadMobileNiliPicks()",ctx);
  assert.equal(requests.length,1);assert.equal(requests[0].fast,false);assert.equal(requests[0].titlesOnly,true);assert.equal(render.length,1);assert.equal(render[0][0].title,"Stuffed Eggplant");
  assert.ok(!app.slice(first,last).includes("-quick"));
