@@ -4,7 +4,7 @@ import {buildStandardCard,sourceText,validLang} from "./standard-recipe-card.mjs
 
 const filenameOK=/^(?:\d{3}-[a-z]{2}|(?:resume|numbering)-NK-\d{6}-[a-z]{2})\.html$/;
 function fail(res,status,error){return res.status(status).json({success:false,error});}
-export function mountStandardCardPilotReview(app,{requireAdmin,dir,readRecipes,mapRecipe,resolvePhoto,resolveFlag,assetBase}){
+export function mountStandardCardPilotReview(app,{requireAdmin,dir,readRecipes,mapRecipe,resolvePhoto,resolveFlag,assetBase,resolveMetadata=raw=>raw}){
  const report=()=>{
   if(!fs.existsSync(dir)||fs.realpathSync(dir)!==path.resolve(dir))throw Error("Pilot report unavailable");
   const r=JSON.parse(fs.readFileSync(path.join(dir,"report.json"),"utf8"));
@@ -38,7 +38,7 @@ export function mountStandardCardPilotReview(app,{requireAdmin,dir,readRecipes,m
    if(JSON.stringify(current)!==JSON.stringify({title:src.title,ingredients:src.ingredients,steps:src.steps}))return fail(res,409,"Tarif içeriği pilot sonrasında değişti.");
    const photo=resolvePhoto(raw,mapRecipe(raw));if(!photo)return fail(res,409,"Yemek fotoğrafı bulunamadı.");
    const origin=resolveFlag(raw,v,lang);
-   const html=buildStandardCard({raw:{...raw,region:v.region,relatedCountryRegion:v.region},localized:v,lang,photo,flag:origin.flag,assetBase,countryLabel:origin.label});
+   const html=buildStandardCard({raw:{...resolveMetadata(raw),region:v.region,relatedCountryRegion:v.region},localized:v,lang,photo,flag:origin.flag,assetBase,countryLabel:origin.label});
    res.set("Cache-Control","no-store");
    return res.json({success:true,html,id,lang});
   }catch{return fail(res,409,"Pilot kartı açılamadı.");}

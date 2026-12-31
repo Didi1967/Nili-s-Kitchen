@@ -1,4 +1,5 @@
 import {mountStandardCardRoutes,standardActive} from "./standard-recipe-card.mjs";
+import {createCardMetadataResolver,CALORIE_HEADERS,servingCalories} from "./standard-card-metadata.mjs";
 import {mountStandardCardPilotReview} from "./standard-card-pilot-review.mjs";
 import {createDriveExcelSync} from "./ai/drive-excel-sync.mjs";
 import { translationIssues as nkTranslationIssues, chineseSpecialFlour as nkSpecialFlour, recipeSteps as nkRecipeSteps, cachedTranslationValid as nkCachedTranslationValid } from "./card-localization-validation.mjs";
@@ -4713,6 +4714,7 @@ function buildAdminImportRecipe(row, headerMap, rowNumber) {
     temperature: firstImportValue(row, headerMap, ["Sıcaklık", "Sicaklik", "Temperature"]),
     difficulty: firstImportValue(row, headerMap, ["Zorluk", "Difficulty"]),
     allergens: firstImportValue(row, headerMap, ["Alerjen", "Alerjenler", "Allergens"]),
+    caloriesPerServing: servingCalories(firstImportValue(row,headerMap,CALORIE_HEADERS)),
     sourceUrl: firstImportValue(row, headerMap, ["Kaynak URL", "Kaynak", "Source URL"]),
     tip: firstImportValue(row, headerMap, ["Püf Noktası", "Puf Noktasi", "Tip"]),
     servingSuggestion: firstImportValue(row, headerMap, ["Servis Önerisi", "Servis Onerisi"]),
@@ -4776,6 +4778,7 @@ function buildAdminImportRecipe(row, headerMap, rowNumber) {
     temperatureText: professionalContent.temperature,
     difficulty: professionalContent.difficulty,
     allergens: professionalContent.allergens,
+    caloriesPerServing: professionalContent.caloriesPerServing,
     sourceUrl: professionalContent.sourceUrl,
     tip: professionalContent.tip,
     servingSuggestion: professionalContent.servingSuggestion,
@@ -5958,7 +5961,9 @@ function standardCardPhoto(raw,mapped) {
   try{if(local&&fs.existsSync(local))stamp=String(fs.statSync(local).mtimeMs)}catch{}
   return stamp?photo+(photo.includes("?")?"&":"?")+"nkrev="+encodeURIComponent(stamp):photo;
 }
+const resolveStandardCardMetadata=createCardMetadataResolver({xlsx:productionXlsx.default||productionXlsx,file:professionalExcelMasterFile,source:recipe=>({name:recipe.adminTitleTr||recipe.title||"",ingredients:String(recipe.adminIngredientsTr||exportIngredientText(recipe.ingredients)||""),steps:String(recipe.adminInstructionsTr||exportInstructionText(recipe)||"")})});
 mountStandardCardRoutes(app,{
+  resolveMetadata:resolveStandardCardMetadata,
   readRecipes:readApprovedRecipes,writeRecipes:writeApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,
   localize:localizeRecipeDetailAtomic,recipeSteps:recipeInstructionStepTexts,validate:nkTranslationIssues,
   resolvePhoto:standardCardPhoto,resolveFlag:standardCardOrigin,
@@ -5966,7 +5971,7 @@ mountStandardCardRoutes(app,{
   provider:()=>String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase(),
   enabled:()=>process.env.NILI_STANDARD_CARDS_DISABLED!=="1"
 });
-mountStandardCardPilotReview(app,{requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
+mountStandardCardPilotReview(app,{resolveMetadata:resolveStandardCardMetadata,requireAdmin,dir:"/root/nili-card-pilot-AXh8ld",
   readRecipes:readApprovedRecipes,mapRecipe:mapNiliDiscoveryRecipe,resolvePhoto:standardCardPhoto,
   resolveFlag:standardCardOrigin,assetBase:process.env.NILI_STANDARD_CARD_ASSET_BASE||"https://api.niliskitchen.com"});
 
