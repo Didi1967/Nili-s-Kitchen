@@ -3244,7 +3244,7 @@ const worldSearchCopy = {
 
 const worldCuisineIds = ["turkey","italy","mexico","india","china","japan","france","greece","usa","thailand"];
 const worldCuisineLabels = {
-  en:["Turkey","Italy","Mexico","India","China","Japan","France","Greece","USA","Thailand"],
+  en:["Türkiye","Italy","Mexico","India","China","Japan","France","Greece","USA","Thailand"],
   tr:["Türkiye","İtalya","Meksika","Hindistan","Çin","Japonya","Fransa","Yunanistan","ABD","Tayland"],
   de:["Türkei","Italien","Mexiko","Indien","China","Japan","Frankreich","Griechenland","USA","Thailand"],
   fr:["Turquie","Italie","Mexique","Inde","Chine","Japon","France","Grèce","États-Unis","Thaïlande"],
@@ -4190,16 +4190,11 @@ async function openRecipe(id){
 }
 
 function getRecipeCuisineLabel(recipe){
-  return (
-    recipe.country ||
-    recipe.cuisine ||
-    recipe.category ||
-    ""
-  );
+  return recipeFlagInfo(recipe).label;
 }
 
 const recipeCountryLabels = {
-  turkey:{tr:"Türkiye",en:"Turkey",de:"Türkei",fr:"Turquie",es:"Turquía",pt:"Turquia",ru:"Турция",ar:"تركيا",ja:"トルコ",zh:"土耳其"},
+  turkey:{tr:"Türkiye",en:"Türkiye",de:"Türkei",fr:"Turquie",es:"Turquía",pt:"Turquia",ru:"Турция",ar:"تركيا",ja:"トルコ",zh:"土耳其"},
   italy:{tr:"İtalya",en:"Italy",de:"Italien",fr:"Italie",es:"Italia",pt:"Itália",ru:"Италия",ar:"إيطاليا",ja:"イタリア",zh:"意大利"},
   mexico:{tr:"Meksika",en:"Mexico",de:"Mexiko",fr:"Mexique",es:"México",pt:"México",ru:"Мексика",ar:"المكسيك",ja:"メキシコ",zh:"墨西哥"},
   india:{tr:"Hindistan",en:"India",de:"Indien",fr:"Inde",es:"India",pt:"Índia",ru:"Индия",ar:"الهند",ja:"インド",zh:"印度"},
@@ -4301,6 +4296,9 @@ const recipeRegionFlagRules = [
 ];
 
 function recipeFlagInfo(recipe){
+  if(recipe?._countryLabelLang===currentLang&&recipe._countryLabel&&/^[a-z]{2}$/.test(recipe._countryCode)){
+    return {key:recipe._countryCode,label:recipe._countryLabel,src:resolveStaticAssetUrl(`/flags/countries/${recipe._countryCode}.svg`)};
+  }
   const raw = normalizeIngredientLookup([
     recipe?.cuisineKey,
     recipe?._flagOrigin,
@@ -4413,7 +4411,7 @@ function renderMobileNiliPicks(recipes) {
   }).join("");
 }
 
-const MOBILE_NILI_PICKS_CACHE_VERSION="v4";
+const MOBILE_NILI_PICKS_CACHE_VERSION="v5";
 let mobileNiliPicksRequestToken=0;
 
 function mobileNiliPicksCacheKey(lang){
