@@ -12,3 +12,8 @@ test("Nunito is consistently used; 12% smaller main text without resizing photo 
  assert.match(STANDARD_CARD_CSS,/height:clamp\(170px,40dvh,350px\)/);
  assert.match(STANDARD_CARD_CSS,/font-size:25px/);
 });
+
+test("all serving, prep, cooking and resting SVG icons use brand orange, not their value text",()=>{
+ assert.match(STANDARD_CARD_CSS,/\.nk-std-stat svg\{[^}]*color:var\(--nk-orange\)/);
+ assert.match(STANDARD_CARD_CSS,/\.nk-std-stat strong\{[^}]*color:var\(--nk-green\)/);
+});
