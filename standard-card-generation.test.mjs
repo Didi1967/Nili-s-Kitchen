@@ -9,14 +9,14 @@ const raw=()=>({id:"recipe",importRecipeId:"NK-000001",status:"approved",title:"
 test("plan skips active cards and excludes hidden/missing recipes, TR no API",()=>{
  const p=planStandardGeneration([raw()],["recipe","absent"],["tr","de","en"],r=>r.image);assert.equal(p.tasks.length,2);assert.equal(p.skipped,1);assert.equal(p.blocked,3);assert.equal(p.calls,1);assert.ok(p.estimate>0);
  assert.throws(()=>planStandardGeneration([raw()],["recipe"],["en","en"],r=>r.image));
- assert.throws(()=>planStandardGeneration([raw()],Array.from({length:101},(_,i)=>String(i)),["en"],r=>r.image));
+ assert.throws(()=>planStandardGeneration([raw()],Array.from({length:501},(_,i)=>String(i)),["en"],r=>r.image));
 });
-function setup({reject=false}={}){
+function setup({reject=false,qaFail=false,alwaysFail=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nk-standard-generation-")),file=path.join(dir,"jobs.json");
  let recipes=[raw()],paid=0,writes=0;
  const auth=()=>{},routes=new Map(),app={get:(p,...f)=>routes.set("get"+p,f),post:(p,...f)=>routes.set("post"+p,f)};
- const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:()=>[]};
- mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async()=>{paid++;if(reject)throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
+ const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"?["title contains Turkish text"]:[]};
+ mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async()=>{paid++;if(reject)throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
  mountStandardCardRoutes(app,{...opts,localize:()=>{throw Error("Must not translate on view")},recipeSteps:r=>r.steps,provider:()=>"openai"});
  const call=async(method,p,body={},params={},query={})=>{const h=routes.get(method+p);if(p.startsWith("/admin/standard-generation"))assert.equal(h[0],auth);
  const res={code:200,set(){return this},status(n){this.code=n;return this},json(data){this.data=data;return this}};await h.at(-1)({body,params,query},res);return res};
@@ -43,4 +43,21 @@ test("explicit budget confirmation, batch persisted, draft preview and manual pu
 });
 test("uncertain provider request stops remaining charged tasks, no auto retry or publication",async()=>{
  const t=setup({reject:true});try{const b={ids:["recipe"],languages:["en","fr"]};const p=(await t.call("post","/admin/standard-generation/plan",b)).data;await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});const batch=await t.wait();assert.equal(batch.status,"stopped");assert.equal(batch.jobs[0].status,"failed");assert.equal(batch.jobs[1].status,"cancelled");assert.ok(batch.reserve>0);assert.equal(t.paid(),1);assert.equal(t.writes(),0)}finally{t.cleanup()}
+});
+
+test("500 card page supported, capped estimate; 501 rejected",()=>{
+ const rows=Array.from({length:50},(_,i)=>({...raw(),id:String(i),standardCardLanguages:{}}));
+ const p=planStandardGeneration(rows,rows.map(r=>r.id),["tr","en","de","fr","es","pt","ru","ar","ja","zh"],r=>r.image);
+ assert.equal(p.tasks.length,500);assert.equal(p.calls,450);assert.ok(p.estimate<=1.5);assert.ok(p.initialEstimate<=p.estimate);
+});
+test("one paid QA correction with feedback and no second publication",async()=>{
+ for(const alwaysFail of [false,true]){
+  const t=setup({qaFail:true,alwaysFail});try{
+   const b={ids:["recipe"],languages:["en"]};const p=(await t.call("post","/admin/standard-generation/plan",b)).data;
+   assert.ok(p.estimate>p.initialEstimate);await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});const batch=await t.wait();
+   assert.equal(t.paid(),2);assert.equal(batch.jobs[0].attempts,2);assert.equal(t.writes(),0);
+   assert.equal(batch.jobs[0].status,alwaysFail?"failed":"ready");
+   if(alwaysFail)assert.match(batch.jobs[0].error,/title contains Turkish text/);
+  }finally{t.cleanup()}
+ }
 });
