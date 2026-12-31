@@ -241,3 +241,6 @@
 
 ## 2026-12-31 — Collapsible standard-card source (candidate)
 - User requests source section collapsed until tapped. Native details/summary in selected language, closed by default, distinct external source links preserved, keyboard focus visible. No change to source records or other card content, legacy cards untouched. 56/56 isolated tests passed; guarded renderer-only installer requires #46 server, #45 renderer, checks payload and reverts on failure. No Bluehost/Admin upload or paid calls. Live confirmation pending.
+
+## 2026-12-31 — Retire legacy generated recipe cards (candidate)
+- Old WebP/poster generation API, worker startup, public poster route and admin generation UI retired. Files, manifest, queue history and saved recipes are preserved on disk for rollback. Approved dynamic standard cards remain active; homepage, world cuisines and archive attempt new cards in the requested language before falling back to original recipe detail. No legacy static image fallback. Admin uses only new standard generation, explicitly confirmed batches and approval. Source collapse from #47 is included in deployment; 59/59 tests passed. Guarded installer backs up backend and verifies HTTP 410 for legacy poster path and existing active pilot. Live rollout and paid generation await user approval.

@@ -459,14 +459,7 @@ function recipeImageAttrs(recipe,index=0){
   return `src="${esc(src)}" data-fallbacks="${esc(JSON.stringify(fallbacks))}" onerror="${esc(onError)}"`;
 }
 
-function approvedRecipeCardUrl(recipe){
-  const urls=recipe?.recipeCardUrls&&typeof recipe.recipeCardUrls==="object"?recipe.recipeCardUrls:{};
-  const statuses=recipe?.recipeCardStatuses&&typeof recipe.recipeCardStatuses==="object"?recipe.recipeCardStatuses:{};
-  const current=String(lang||"en").toLowerCase();
-  if(statuses[current]==="approved"&&urls[current]) return staticAssetSrc(urls[current]);
-  if(statuses.en==="approved"&&urls.en) return staticAssetSrc(urls.en);
-  return "";
-}
+function approvedRecipeCardUrl(_recipe){ return ""; }
 
 function approvedRecipeCardImageAttrs(recipe){
   const src=approvedRecipeCardUrl(recipe);
