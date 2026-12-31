@@ -65,7 +65,7 @@ function normalizeGermanKadayif(source,translated,lang) {
   const turkishLeak = /(?:[ğıİş]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz)\b)/iu;
   // Some protected product names are legitimately retained in translations.
   // Do not mistake their Turkish characters for an untranslated whole line.
-  const withoutProtectedCulinaryNames = value => String(value || "")
+  const withoutProtectedCulinaryNames = (value,sourceLine="",title=false) => stripSourceCulinaryNames(value,sourceLine,title)
     .replace(/\(\s*Tel\s+Kadayıf\s*\)/giu, name => targetLang === "de" && /\bFadenteig\b/iu.test(String(value)) && sourceIngredients.some(item => /tel\s+kadayıf/iu.test(item)) ? "" : name)
     // NK_MANTI_NAME_1
     .replace(/(?<![\p{L}])mantı(?![\p{L}])/giu, word => targetLang === "en" && /\bdumplings?\b/i.test(String(value)) ? "manti" : word)
@@ -105,16 +105,16 @@ function normalizeGermanKadayif(source,translated,lang) {
     const localizedTitle = String(localizedRecipe?.title || "").trim();
     const sourceTitle = String(source.adminTitleTr || source.title || "").trim();
     if (!localizedTitle) issues.push("localized title is empty");
-    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && sourceTurkishMarker.test(sourceTitle)) issues.push("title was not translated");
+    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceTitle,sourceTitle,true))) issues.push("title was not translated");
     const descriptiveTitle = sourceTitle ? localizedTitle.replace(sourceTitle, "").trim() : localizedTitle;
     const titleForLeakCheck = hasLetters(descriptiveTitle) ? descriptiveTitle : localizedTitle;
-    if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck))) issues.push("title contains Turkish text");
+    if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck,sourceTitle,true))) issues.push("title contains Turkish text");
     if (targetScripts[targetLang] && !targetScripts[targetLang].test(localizedTitle)) issues.push(`title is not in ${targetLang} script`);
     localizedIngredients.forEach((text, index) => {
       const sourceText = sourceIngredients[index] || "";
       if (!String(text).trim()) issues.push(`ingredient ${index + 1} is empty`);
-      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(sourceText)) issues.push(`ingredient ${index + 1} was not translated`);
-      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`ingredient ${index + 1} contains Turkish text`);
+      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceText,sourceText))) issues.push(`ingredient ${index + 1} was not translated`);
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text,sourceText))) issues.push(`ingredient ${index + 1} contains Turkish text`);
       if (hasLetters(text) && targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} is not in ${targetLang} script`);
       if (englishLeakByTarget[targetLang]?.test(String(text))) issues.push(`ingredient ${index + 1} contains English text`);
       Object.entries(requiredTerms).forEach(([term,rule]) => {
@@ -135,7 +135,8 @@ function normalizeGermanKadayif(source,translated,lang) {
     });
     localizedSteps.forEach((text, index) => {
       if (!String(text).trim()) issues.push(`step ${index + 1} is empty`);
-      if (turkishLeak.test(withoutProtectedCulinaryNames(text))) issues.push(`step ${index + 1} contains Turkish text`);
+      const original=sourceSteps[index]||"";
+      if (turkishLeak.test(withoutProtectedCulinaryNames(text,original)) || /\bservis\s+edin\b/iu.test(String(text))) issues.push(`step ${index + 1} contains Turkish text`);
       if (targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`step ${index + 1} is not in ${targetLang} script`);
     });
     const sourceWhole=[source.adminTitleTr,source.title,source.adminIngredientsTr,source.ingredients,source.adminInstructionsTr,source.instructions].join(" ").toLocaleLowerCase("tr-TR");
@@ -265,4 +266,21 @@ function stripConventionalBaconMeat(source,translated,lang) {
     zh:/[猪豬]肉(?:培根|火腿)|(?:培根|火腿)[（(][猪豬]肉[)）]/gu
   };
   return patterns[lang]?line.replace(patterns[lang],""):line;
+}
+
+// Preserve names rather than interpreting their Turkish spelling as prose.
+// The exception is restricted to a name present in the aligned source field.
+function stripSourceCulinaryNames(value,sourceLine,title=false) {
+  let out=String(value||"");const source=String(sourceLine||"");
+  const rules=[
+    /(?<![\p{L}])lava[şs]h?(?![\p{L}])/giu,
+    /(?<![\p{L}])pide(?![\p{L}])/giu,
+    /(?<![\p{L}])d[öo]ner\s+keba[bp](?![\p{L}])/giu,
+    /(?<![\p{L}])[İIıi]skender\s+keba[bp](?![\p{L}])/giu
+  ];
+  for(const rule of rules){
+    rule.lastIndex=0;const present=rule.test(source);rule.lastIndex=0;
+    if(present)out=out.replace(rule,"");
+  }
+  return out;
 }

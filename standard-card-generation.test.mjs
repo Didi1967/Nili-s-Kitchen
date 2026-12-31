@@ -95,3 +95,23 @@ test("Quiche Lorraine Arabic cured bacon is valid; unrelated or invented meat re
  const plain={title:"Tarif",ingredients:["200 g kıyma"],steps:["Pişirin."]};
  assert.match(translationIssues(plain,{title:"وصفة",ingredients:["200 غ لحم الخنزير المقدد"],steps:["اطبخ."]},"ar").join(),/invents a meat type/);
 });
+
+test("Döner name and lavaş are preserved only where present in source; unlocalized prose still fails",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Döner Kebab",ingredients:["lavaş/pide, domates, soğan"],steps:["Lavaş, pide veya pilavla servis edin."]};
+ const good={
+ en:["Döner Kebab","Lavaş/pita bread, tomatoes, onion","Serve with lavaş, pide or rice."],
+ de:["Döner Kebab","Lavaş/Pide, Tomaten, Zwiebel","Mit Lavaş, Pide oder Reis servieren."],
+ fr:["Döner Kebab","Lavaş/pide, tomates, oignon","Servir avec du lavaş, du pide ou du riz."],
+ pt:["Döner Kebab","Lavaş/pide, tomates, cebola","Sirva com lavaş, pide ou arroz."],
+ };
+ for(const [lang,[title,ingredient,step]] of Object.entries(good))assert.deepEqual(translationIssues(src,{title,ingredients:[ingredient],steps:[step]},lang),[],lang);
+ for(const candidate of [
+ {title:"Döner Kebab",ingredients:["lavaş/pide, domates, soğan"],steps:["Serve with rice."]},
+ {title:"Döner Kebab",ingredients:["Lavaş/pita bread, tomatoes, onion"],steps:["Lavaş, pide servis edin."]},
+ {title:"Döner Kebab",ingredients:["Lavaş/pita bread, tomatoes, onion"],steps:["Lavaş, pide veya pilavla servis edin."]},
+ ])assert.ok(translationIssues(src,candidate,"en").length);
+ assert.ok(translationIssues({...src,ingredients:["domates, soğan"]},{title:"Döner Kebab",ingredients:["Lavaş, tomatoes, onion"],steps:["Serve with rice."]},"en").length);
+ assert.match(translationIssues(src,{title:"Döner Kebab",ingredients:["лавaш, помидоры, лук"],steps:["Подавайте с рисом."]},"ru").join(),/title is not in ru script/);
+ assert.deepEqual(translationIssues({...src,title:"İskender Kebap"},{title:"İskender Kebap",ingredients:["Lavash/pita bread, tomatoes, onion"],steps:["Serve with rice."]},"en"),[]);
+});
