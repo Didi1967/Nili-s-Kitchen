@@ -1747,7 +1747,7 @@ async function openCardMetadataReview(){
  const modal=document.createElement("div");modal.id="nkMetadataReview";
  modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.setAttribute("aria-label","Eksik kart bilgileri");
  modal.style.cssText="position:fixed;inset:0;background:#f4efe7;z-index:100000;overflow:auto;padding:12px;box-sizing:border-box;color:#203c2c";
- modal.innerHTML='<section style="max-width:1050px;margin:auto;background:#fffaf3;border:1px solid #eadcc7;border-radius:14px;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0;font-size:20px">Eksik kart bilgileri</h2><button type="button" data-close>← Geri</button></div><p style="font-size:13px">Yalnız seçtiğiniz mevcut Excel bilgileri onaylanır. Tarif, kart üretimi ve diğer editör kararları değişmez.</p><div data-counts role="status"></div><form data-search style="display:flex;gap:6px;margin:12px 0;flex-wrap:wrap"><input data-q placeholder="Yemek adı veya NK ID" aria-label="Yemek ara" style="min-width:140px;flex:1"><button type="submit">Ara</button></form><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button data-all type="button">Bu sayfadaki bilgileri seç</button><button data-clear type="button">Seçimi temizle</button><button data-approve class="primary" type="button" disabled>Seçilenleri onayla (0)</button></div><p data-status role="status" style="font-size:13px"></p><div data-rows></div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px"><button data-prev type="button" disabled>← Önceki</button><span data-page>—</span><button data-next type="button" disabled>Sonraki →</button></div></section>';
+ modal.innerHTML='<section style="max-width:1050px;margin:auto;background:#fffaf3;border:1px solid #eadcc7;border-radius:14px;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><h2 style="margin:0;font-size:20px">Eksik kart bilgileri</h2><button type="button" data-close>← Geri</button></div><p style="font-size:13px">Yalnız seçtiğiniz mevcut Excel bilgileri onaylanır. Tarif, kart üretimi ve diğer editör kararları değişmez.</p><button type="button" class="primary" data-qa>Çeviri düzeltmeleri ve hatalı kartlar</button><div data-counts role="status"></div><form data-search style="display:flex;gap:6px;margin:12px 0;flex-wrap:wrap"><input data-q placeholder="Yemek adı veya NK ID" aria-label="Yemek ara" style="min-width:140px;flex:1"><button type="submit">Ara</button></form><div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"><button data-all type="button">Bu sayfadaki bilgileri seç</button><button data-clear type="button">Seçimi temizle</button><button data-approve class="primary" type="button" disabled>Seçilenleri onayla (0)</button></div><p data-status role="status" style="font-size:13px"></p><div data-rows></div><div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;gap:8px"><button data-prev type="button" disabled>← Önceki</button><span data-page>—</span><button data-next type="button" disabled>Sonraki →</button></div></section>';
  document.body.appendChild(modal);
  const $=q=>modal.querySelector(q),rows=$("[data-rows]"),status=$("[data-status]"),approve=$("[data-approve]");
  const labels={difficulty:"Zorluk",allergens:"Alerjen",servingSuggestion:"Servis önerisi",caloriesPerServing:"Kalori / porsiyon",source:"Kaynak"};
@@ -1781,6 +1781,7 @@ async function openCardMetadataReview(){
   finally{busy=false;control();}
  }
  $("[data-close]").onclick=()=>{if(!busy)modal.remove()};
+ $("[data-qa]").onclick=()=>{if(!busy)openCardQAReview()};
  $("[data-search]").onsubmit=e=>{e.preventDefault();load(1)};
  $("[data-prev]").onclick=()=>load(data.page-1);$("[data-next]").onclick=()=>load(data.page+1);
  $("[data-all]").onclick=()=>{for(const box of rows.querySelectorAll("input[type=checkbox]")){box.checked=true;select(box)}};
@@ -1797,6 +1798,69 @@ async function openCardMetadataReview(){
    busy=false;await load(data.page,result.recipesUpdated+" tarif, "+result.fieldsUpdated+" alan onaylandı.");
   }catch(e){busy=false;selected.clear();for(const box of rows.querySelectorAll("input[type=checkbox]"))box.checked=false;status.textContent=e.message||"Onay kaydedilemedi.";control();}
  };
+ await load();
+}
+
+async function openCardQAReview(){
+ if(document.getElementById("nkCardQA"))return;
+ const modal=document.createElement("div");modal.id="nkCardQA";modal.setAttribute("role","dialog");modal.setAttribute("aria-modal","true");modal.style.cssText="position:fixed;inset:0;z-index:100001;background:#f4efe7;overflow:auto;padding:12px;box-sizing:border-box";
+ modal.innerHTML='<section style="max-width:1050px;margin:auto;background:#fffaf3;border:1px solid #eadcc7;border-radius:14px;padding:14px"><div style="display:flex;justify-content:space-between;gap:8px"><h2>Çeviri düzeltmeleri</h2><button data-close type="button">← Geri</button></div><form data-filter style="display:flex;flex-wrap:wrap;gap:8px"><input data-query placeholder="Yemek, ID veya hata" aria-label="Hatalı kart ara"><select data-lang aria-label="Dil"><option value="">Tüm diller</option></select><label><input data-all type="checkbox"> Düzeltilenleri de göster</label><button>Ara</button></form><p data-status role="status"></p><div style="display:flex;flex-wrap:wrap;gap:8px"><button data-select type="button">Bu sayfayı seç</button><button data-clear type="button">Seçimi temizle</button><button data-retry class="primary" type="button" disabled>Seçilenleri yeniden üret (0)</button></div><div data-rows></div><div style="display:flex;justify-content:space-between;align-items:center"><button data-prev type="button">← Önceki</button><span data-page></span><button data-next type="button">Sonraki →</button></div><details style="margin-top:18px;border-top:1px solid #eadcc7;padding-top:12px"><summary><strong>Onaylı çeviri sözlüğü</strong></summary><p>Yeni üretimlerde kaynak terime doğru karşılığı önerir. Kalite kontrolünü geçersiz kılmaz.</p><form data-terms style="display:grid;gap:8px"><select data-term-lang aria-label="Sözlük dili" required></select><input data-source maxlength="120" placeholder="Türkçe mutfak terimi" required><input data-target maxlength="120" placeholder="Seçili dilde karşılığı" required><button class="primary">Terimi kaydet</button></form><div data-glossary style="max-height:300px;overflow:auto"></div></details></section>';
+ document.body.appendChild(modal);
+ const $=q=>modal.querySelector(q),endpoint=API_BASE+"/admin/standard-generation",qa=endpoint+"/qa",chosen=new Map();let data=null,busy=false;
+ for(const [lang,name] of Object.entries(standardLanguageNames)){for(const sel of [$("[data-lang]"),$("[data-term-lang]")]){if(sel===$("[data-term-lang]")&&lang==="tr")continue;const o=document.createElement("option");o.value=lang;o.textContent=name;sel.appendChild(o)}}
+ const post=async(path,body)=>{const r=await adminFetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}),v=await r.json();if(!r.ok||!v.success)throw Error(v.error||"İşlem başarısız");return v};
+ const get=async(path)=>{const r=await adminFetch(path),v=await r.json();if(!r.ok||!v.success)throw Error(v.error||"Liste alınamadı");return v};
+ const key=r=>JSON.stringify([r.id,r.lang]),eligible=r=>["failed","changed"].includes(r.status);
+ function control(){
+  $("[data-retry]").disabled=busy||!chosen.size||chosen.size>500;$("[data-retry]").textContent="Seçilenleri yeniden üret ("+chosen.size+")";
+  $("[data-prev]").disabled=busy||!data||data.page<=1;$("[data-next]").disabled=busy||!data||data.page>=data.pages;
+ }
+ function paint(){
+  const rows=$("[data-rows]");rows.replaceChildren();
+  const labels={failed:"Hatalı",changed:"Kaynak değişmiş",resolved:"Aktif",ready:"Onay bekliyor",unavailable:"Uygun değil"};
+  for(const r of data.rows){
+   const box=document.createElement("article");box.style.cssText="padding:10px;border-bottom:1px solid #e6dac4";
+   const label=document.createElement("label"),input=document.createElement("input");input.type="checkbox";input.disabled=!eligible(r);input.checked=eligible(r)&&chosen.has(key(r));input.onchange=()=>{if(input.checked)chosen.set(key(r),{id:r.id,lang:r.lang});else chosen.delete(key(r));control()};label.append(input,document.createTextNode(" "+r.displayId+" · "+r.title+" · "+r.lang.toUpperCase()+" · "+(labels[r.status]||r.status)));box.appendChild(label);
+   const error=document.createElement("p");error.textContent=r.error;error.style.cssText="font-size:13px;margin:5px 0;color:#8b3020;overflow-wrap:anywhere";box.appendChild(error);
+   if(r.status==="failed"){const edit=document.createElement("button");edit.type="button";edit.textContent="Çeviriyi incele / düzelt";edit.onclick=()=>editCard(r);box.appendChild(edit)}
+   rows.appendChild(box);
+  }
+  $("[data-page]").textContent=data.page+" / "+data.pages+" · "+data.total+" kart";
+  const g=$("[data-glossary]");g.replaceChildren();for(const term of data.glossary){const row=document.createElement("div");row.style.cssText="display:flex;gap:6px;align-items:center;justify-content:space-between;margin:6px 0";const info=document.createElement("span");info.textContent=term.lang.toUpperCase()+" · "+term.source+" → "+term.target;const del=document.createElement("button");del.type="button";del.textContent="Sil";del.onclick=async()=>{if(!confirm("Terim silinsin mi?"))return;try{await post(qa+"/glossary",{...term,action:"remove",confirm:true});await load(data.page)}catch(e){alert(e.message)}};row.append(info,del);g.appendChild(row)}
+  if(!data.rows.length)rows.textContent="Bu filtrede kart yok.";control();
+ }
+ async function load(page=1){
+  if(busy)return;busy=true;control();$("[data-status]").textContent="Yükleniyor…";
+  try{data=await get(qa+"?"+new URLSearchParams({q:$("[data-query]").value.trim(),lang:$("[data-lang]").value,all:$("[data-all]").checked?"1":"0",page:String(page)}));if(modal.isConnected){paint();$("[data-status]").textContent=""}}
+  catch(e){$("[data-status]").textContent=e.message}finally{busy=false;control()}
+ }
+ async function editCard(r){
+  if(busy)return;busy=true;control();
+  try{
+   const d=await get(qa+"/"+encodeURIComponent(r.id)+"/"+encodeURIComponent(r.lang));if(!modal.isConnected)return;
+   const edit=document.createElement("div");edit.style.cssText="position:fixed;inset:0;z-index:100002;overflow:auto;background:#f4efe7;padding:12px";edit.innerHTML='<section style="max-width:900px;margin:auto;background:#fffaf3;border-radius:14px;padding:14px"><button data-back type="button">← Geri</button><h2 data-title></h2><p data-error role="status"></p><div data-fields></div><button data-preview class="primary" type="button">Kalite kontrolü ve önizleme</button><div data-output></div><button data-approve type="button" class="primary" disabled>Önizlenen kartı onayla</button></section>';document.body.appendChild(edit);
+   const E=q=>edit.querySelector(q),fields={},candidate=d.row.candidate||{};let token=null,saving=false;
+   E("[data-title]").textContent=d.row.title+" · "+d.row.lang.toUpperCase();E("[data-error]").textContent=d.row.error;
+   const invalid=()=>{token=null;E("[data-approve]").disabled=true;E("[data-output]").replaceChildren()};
+   for(const [k,name] of Object.entries({title:"Başlık",ingredients:"Malzemeler",steps:"Yapılışı",country:"Ülke",category:"Tür",region:"Bölge"})){
+    const label=document.createElement("label");label.style.cssText="display:block;margin:10px 0";label.textContent=name;
+    const source=document.createElement("p");source.style.cssText="white-space:pre-wrap;font-size:13px;color:#645c50;margin:4px 0";source.textContent=Array.isArray(d.source[k])?d.source[k].join("\n"):d.source[k]||"—";label.appendChild(source);
+    const field=document.createElement("textarea");field.style.cssText="display:block;width:100%;box-sizing:border-box";field.rows=["ingredients","steps"].includes(k)?Math.max(4,(d.source[k]||[]).length):1;field.dir=r.lang==="ar"?"rtl":"auto";field.value=Array.isArray(candidate[k])?candidate[k].join("\n"):candidate[k]||"";field.oninput=invalid;fields[k]=field;label.appendChild(field);E("[data-fields]").appendChild(label);
+   }
+   E("[data-back]").onclick=()=>{if(!saving)edit.remove()};
+   E("[data-preview]").onclick=async()=>{if(saving)return;invalid();saving=true;E("[data-preview]").disabled=true;for(const f of Object.values(fields))f.disabled=true;
+    try{const translation=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,["ingredients","steps"].includes(k)?f.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean):f.value.trim()]));const result=await post(qa+"/preview",{id:r.id,lang:r.lang,translation});token=result.token;const frame=document.createElement("iframe");frame.setAttribute("sandbox","");frame.title="Kart önizlemesi";frame.style.cssText="display:block;width:100%;height:72vh;border:0;margin-top:8px";frame.srcdoc='<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+result.html;E("[data-output]").appendChild(frame);E("[data-error]").textContent="Kalite kontrolü başarılı. Önizlemeyi inceleyin.";E("[data-approve]").disabled=false}
+    catch(e){E("[data-error]").textContent=e.message}finally{saving=false;E("[data-preview]").disabled=false;for(const f of Object.values(fields))f.disabled=false}};
+   E("[data-approve]").onclick=async()=>{if(saving||!token||!confirm("Yalnız bu dildeki kart etkinleştirilsin mi? Ücretli işlem yok."))return;saving=true;E("[data-approve]").disabled=true;E("[data-preview]").disabled=true;for(const f of Object.values(fields))f.disabled=true;try{await post(qa+"/approve",{token,confirm:true});edit.remove();chosen.delete(key(r));loadApprovedRecipeManager(approvedRecipePage);await load(data.page)}catch(e){E("[data-error]").textContent=e.message;E("[data-approve]").disabled=false}finally{saving=false;E("[data-preview]").disabled=false;for(const f of Object.values(fields))f.disabled=false}};
+  }catch(e){alert(e.message)}finally{busy=false;control()}
+ }
+ $("[data-filter]").onsubmit=e=>{e.preventDefault();load(1)};
+ $("[data-prev]").onclick=()=>load(data.page-1);$("[data-next]").onclick=()=>load(data.page+1);
+ $("[data-close]").onclick=()=>{if(!busy)modal.remove()};
+ $("[data-clear]").onclick=()=>{chosen.clear();if(data)paint()};
+ $("[data-select]").onclick=()=>{for(const r of data?.rows||[])if(eligible(r))chosen.set(key(r),{id:r.id,lang:r.lang});if(data)paint()};
+ $("[data-retry]").onclick=async()=>{if(busy||!chosen.size||chosen.size>500)return;busy=true;control();try{const pairs=[...chosen.values()],p=await post(endpoint+"/plan",{pairs});if(!p.count)throw Error("Üretilecek eksik kart yok.");if(!confirm(p.count+" kart · Tahmini azami $"+p.estimate.toFixed(4)+" · Üretim başlasın mı?"))return;await post(endpoint+"/start",{pairs,token:p.token,confirm:true});modal.remove();document.getElementById("nkMetadataReview")?.remove();openStandardGeneration()}catch(e){alert(e.message)}finally{busy=false;control()}};
+ $("[data-terms]").onsubmit=async e=>{e.preventDefault();if(busy||!confirm("Terim gelecekteki çevirilerde kullanılmak üzere kaydedilsin mi?"))return;try{await post(qa+"/glossary",{action:"save",lang:$("[data-term-lang]").value,source:$("[data-source]").value,target:$("[data-target]").value,confirm:true});e.target.reset();await load(data?.page||1)}catch(e){alert(e.message)}};
  await load();
 }
 
