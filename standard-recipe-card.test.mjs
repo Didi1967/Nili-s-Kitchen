@@ -22,7 +22,7 @@ test("ten languages, right-to-left handling, long content, escaping",()=>{
   ingredients.forEach(v=>assert.ok(html.includes(v.replace("<b>","&lt;b&gt;").replace("</b>","&lt;/b&gt;"))));
   steps.forEach(v=>assert.ok(html.includes(v)));
   assert.ok(html.includes(lang==="ar"?'dir="rtl"':'dir="ltr"'));
-  assert.ok(!html.includes("<script>"));assert.ok(!html.includes('<div class="nk-std-source">'));
+  assert.ok(!html.includes("<script>"));assert.ok(!html.includes('<details class="nk-std-source">'));
  }
 });
 test("missing or wrong-language translation fails closed",()=>{

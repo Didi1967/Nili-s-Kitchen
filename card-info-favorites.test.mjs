@@ -17,7 +17,7 @@ test("four fixed columns, localized difficulty, resting preserved and no data fa
  assert.match(render(raw,"tr"),/Dinlenme: 2 saat/);
  assert.match(render(raw,"en"),/<small>Difficulty<\/small><strong>Medium<\/strong>/);
  assert.match(render({...raw,difficulty:""},"en"),/<small>Difficulty<\/small><strong>—<\/strong>/);
- assert.doesNotMatch(render({...raw,sourceUrl:"https://niliskitchen.com/recipe"},"tr"),/<div class="nk-std-source">/);
+ assert.doesNotMatch(render({...raw,sourceUrl:"https://niliskitchen.com/recipe"},"tr"),/<details class="nk-std-source">/);
  assert.equal(semanticRevision(raw),semanticRevision({...raw,difficulty:"Zor"}));
  assert.notEqual(fullRevision(raw,"/a"),fullRevision({...raw,difficulty:"Zor"},"/a"));
 });
@@ -94,4 +94,15 @@ test("concatenated sources rendered as distinct safe links",()=>{
  for(const url of urls)assert.ok(html.includes('href="'+url+'"'));
  assert.equal((html.match(/target="_blank"/g)||[]).length,3);
  assert.doesNotMatch(render({...raw,sourceUrl:"javascript:alert(1)"},"en"),/javascript:/);
+});
+
+test("source is collapsed by default, native accessible summary and links remain available in all languages",()=>{
+ for(const lang of Object.keys(CARD_LABELS)){
+  const html=render(raw,lang);
+  assert.ok(html.includes('<details class="nk-std-source"><summary>'+CARD_LABELS[lang][6]+'</summary><div class="nk-std-source-links">'));
+  assert.doesNotMatch(html,/<details[^>]*class="nk-std-source"[^>]*\bopen\b/);
+  assert.match(html,/<a href="https:\/\/example.org\/recipe" target="_blank" rel="noopener noreferrer">/);
+  assert.ok(html.indexOf('<details class="nk-std-source">')<html.indexOf('<footer class="nk-std-footer">'));
+ }
+ assert.doesNotMatch(render({...raw,sourceUrl:"https://niliskitchen.com/recipe"},"en"),/<details class="nk-std-source">/);
 });
