@@ -1,4 +1,4 @@
-import {culinaryGuidance} from "./card-localization-validation.mjs";
+import {culinaryGuidance,normalizeCulinaryCandidate} from "./card-localization-validation.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import {createHash,randomUUID} from "node:crypto";
@@ -111,7 +111,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
       catch(e){j.status="failed";j.error="Model yanıtı geçersiz.";if(attempt===1)retryable.add(j);save();break attemptJob}
      }
      try{
-      const translation=canonicalPilotTranslation(v);
+      const translation=canonicalPilotTranslation(normalizeCulinaryCandidate(src,v,j.lang));
       if(JSON.stringify(translation).length<=24000)j.candidate=translation;
       if(translation.ingredients.length!==src.ingredients.length||translation.steps.length!==src.steps.length)throw Error("Malzeme/adım sayısı uyuşmuyor: "+src.ingredients.length+"/"+translation.ingredients.length+" malzeme; "+src.steps.length+"/"+translation.steps.length+" adım");
       const record={version:STANDARD_CARD_VERSION,translationSource:"generated",semanticRevision:j.revision,translationRevision:translationRevision(translation),pilotTranslation:translation};
@@ -167,7 +167,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
     const old=failures.get(pairKey(task.id,task.lang)),raw=lookup.get(task.id);
     if(!raw||!old?.candidate||old.revision!==task.revision)continue;
     try{
-     const candidate=canonicalPilotTranslation(old.candidate);
+     const candidate=canonicalPilotTranslation(normalizeCulinaryCandidate(source(raw),old.candidate,task.lang));
      if(JSON.stringify(candidate).length>24000)continue;
      const record={version:STANDARD_CARD_VERSION,translationSource:"generated",semanticRevision:task.revision,translationRevision:translationRevision(candidate),pilotTranslation:candidate};
      checkedPilotTranslation(raw,task.lang,record,validate);
@@ -206,9 +206,9 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
    if(working||load()?.status==="running")throw Error("Önce üretimin tamamlanmasını bekleyin.");
    const row=findFailure(req.body?.id,req.body?.lang),raw=row&&getRaw(row.id);
    if(!raw||statusOf(row,raw)!=="failed"||!photo(raw))throw Error("Kart veya kaynak değişti; güncel kartı yeniden üretin.");
-   const v=canonicalPilotTranslation(req.body?.translation);
+   const src=source(raw),v=canonicalPilotTranslation(normalizeCulinaryCandidate(src,req.body?.translation,row.lang));
    if(JSON.stringify(v).length>24000)throw Error("Çeviri çok uzun.");
-   const src=source(raw),issues=validate(src,canonicalPilotTranslation(v),row.lang);
+   const issues=validate(src,canonicalPilotTranslation(v),row.lang);
    if(issues.length)throw Error(issues.join("; "));
    const record={version:STANDARD_CARD_VERSION,translationSource:"generated",semanticRevision:row.revision,translationRevision:translationRevision(v),pilotTranslation:v};
    checkedPilotTranslation(raw,row.lang,record,validate);

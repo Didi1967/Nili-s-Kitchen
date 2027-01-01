@@ -65,6 +65,7 @@ const NAMES = [
 const DISH_NAMES = [
   ["Cağ Kebabı",/cağ[\s-]+keba(?:b[ıi]|p)/iu],
   ["Analı Kızlı",/anal[ıi][\s-]+k[ıi]zl[ıi]/iu],
+  ["Bozbaş",/bozbaş/iu],
   ["İzmir Köfte",/[İIıi]zmir[\s-]+köfte(?:si)?/iu],
   ["Harput Köftesi",/harput\s+köfte(?:si)?/iu],
   ["Tandır Kebabı",/tand[ıi]r\s+keba(?:b[ıi]|p)/iu],
@@ -97,6 +98,7 @@ const PRODUCT_NAMES = [
 const PLACE_NAMES=[
   "Türkiye","İstanbul","İzmir","Elazığ","Kahramanmaraş","Afyonkarahisar","Ağrı","Adıyaman","Aydın","Balıkesir","Bilecik","Bingöl","Bitlis","Çanakkale","Çankırı","Çorum","Denizli","Diyarbakır","Düzce","Eskişehir","Gümüşhane","Hakkâri","Iğdır","İçel","Kırıkkale","Kırklareli","Kırşehir","Kütahya","Muğla","Muş","Nevşehir","Niğde","Şanlıurfa","Şırnak","Tekirdağ","Uşak","Karadeniz","Güneydoğu Anadolu","Doğu Anadolu","İç Anadolu"
 ].map(name=>({name,place:true,source:new RegExp(name.replace(/[İIıi]/g,"[İIıi]").replace(/ /g,"\\s+"),"u"),preferred:Object.fromEntries(LANGUAGE_ORDER.slice(0,5).map(lang=>[lang,name]))}));
+PLACE_NAMES.push({name:"Şeki",place:true,source:/Ş[əe]k[İIıi]/u,preferred:Object.fromEntries(LANGUAGE_ORDER.slice(0,5).map(lang=>[lang,"Şeki"]))});
 PLACE_NAMES.find(r=>r.name==="Türkiye").preferred=localized(["Türkiye","Türkei","Turquie","Turquía","Turquia","Турция","تركيا","トルコ","土耳其"]);
 const PUL_BIBER={name:"pul biber",source:/pul\s+biber/iu,preferred:localized(["red pepper flakes","Pul Biber (Chiliflocken)","flocons de piment","copos de chile","flocos de pimenta","хлопья красного перца","رقائق الفلفل الأحمر","唐辛子フレーク","辣椒碎"]),retainLanguages:["de"]};
 const KNOWN_NAMES=[...NAMES,...DISH_NAMES,...PRODUCT_NAMES,...PLACE_NAMES,PUL_BIBER];
@@ -110,6 +112,15 @@ export function culinaryGuidance(src,lang) {
   const lines=[src.title,...(src.ingredients||[]),...(src.steps||[])].map(v=>String(v||"").normalize("NFKC"));
   return [ASHURE_WHEAT,TORTILLA_ALTERNATIVE,...KNOWN_NAMES].filter(rule=>rule.preferred[lang]&&lines.some(line=>sourceNamePattern(rule).test(line)))
     .map(rule=>({source:rule.name,target:rule.preferred[lang]}));
+}
+
+// A specific observed mixed-script spelling is a typographical error, not
+// a cultural name exemption. Fix only the matching source and Russian title,
+// before hashing or validating a candidate. All other fields stay untouched.
+export function normalizeCulinaryCandidate(source,candidate,lang){
+  if(lang!=="ru"||typeof candidate?.title!=="string"||!/^anal[ıi][\s-]+k[ıi]zl[ıi]$/iu.test(String(source?.title||source?.adminTitleTr||"").trim()))return candidate;
+  const title=candidate.title.replace(/(?<![\p{L}])Аналı[\s-]+кызлы(?![\p{L}])/gu,"Аналы кызлы");
+  return title===candidate.title?candidate:{...candidate,title};
 }
 
 function sourceIngredientTexts(value) {

@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {sourceText,semanticRevision,standardActive,canonicalPilotTranslation} from "./standard-recipe-card.mjs";
-import {translationIssues} from "./card-localization-validation.mjs";
+import {translationIssues,normalizeCulinaryCandidate} from "./card-localization-validation.mjs";
 
 export function auditStoredFailures(records,archive,batch) {
  const pair=r=>JSON.stringify([String(r.id),r.lang]);
@@ -22,7 +22,7 @@ export function auditStoredFailures(records,archive,batch) {
   if(semanticRevision(raw)!==r.revision){report.changed++;continue;}
   if(!r.candidate){report.noCandidate++;continue;}
   try{
-   const candidate=canonicalPilotTranslation(r.candidate),src=sourceText(raw);
+   const src=sourceText(raw),candidate=canonicalPilotTranslation(normalizeCulinaryCandidate(src,r.candidate,r.lang));
    const issues=translationIssues(src,candidate,r.lang);
    if(candidate.ingredients.length!==src.ingredients.length||candidate.steps.length!==src.steps.length)issues.unshift("Malzeme/adım sayısı uyuşmuyor");
    if(issues.length){report.fail++;report.remaining.push({id,lang:r.lang,error:issues.join("; ").slice(0,600)});}

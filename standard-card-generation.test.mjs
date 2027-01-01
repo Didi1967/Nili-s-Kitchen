@@ -403,3 +403,44 @@ test("explicit archived retry reuses candidate passed by updated validator witho
   assert.equal(t.paid(),2);assert.equal(t.writes(),0);
  }finally{t.cleanup()}
 });
+
+test("all seven residual live diagnostics: Şeki and Bozbaş names and corrected Russian mixed-script title",async()=>{
+ const {translationIssues,normalizeCulinaryCandidate,culinaryGuidance}=await import("./card-localization-validation.mjs");
+ const rows=[
+  ["Piti Şeki Usulü","fr","Piti de Şeki","Piti Şeki Usulü için kuzu ve nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","Pour le piti de Şeki, coupez l’agneau et les pois chiches en morceaux de la taille d’une bouchée ; frottez-les légèrement avec du sel et du poivre noir.","100 g de farine"],
+  ["Piti Şeki Usulü","pt","Piti à moda de Şeki","Piti Şeki Usulü için kuzu ve nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","Para preparar o Piti à moda de Şeki, corte o cordeiro e o grão-de-bico em pedaços pequenos; esfregue levemente com sal e pimenta-do-reino.","100 g de farinha"],
+  ["Bozbaş","en","Bozbaş","Bozbaş için kuzu nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","For Bozbaş, cut the lamb and chickpea ingredients into bite-sized pieces; rub lightly with salt and black pepper.","100 g flour"],
+  ["Bozbaş","de","Bozbaş","Bozbaş için kuzu nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","Für Bozbaş das Lamm und die Kichererbsen in mundgerechte Stücke schneiden; leicht mit Salz und schwarzem Pfeffer einreiben.","100 g Mehl"],
+  ["Bozbaş","fr","Bozbaş","Bozbaş için kuzu nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","Pour le Bozbaş, coupez l’agneau et les pois chiches en morceaux de la taille d’une bouchée ; frottez-les légèrement avec du sel et du poivre noir.","100 g farine"],
+  ["Bozbaş","pt","Bozbaş","Bozbaş için kuzu nohut malzemesini lokmalık doğrayın; tuz ve karabiberle hafifçe ovun.","Para preparar o Bozbaş, corte o cordeiro e o grão-de-bico em pedaços do tamanho de uma mordida; esfregue-os levemente com sal e pimenta-do-reino.","100 g farinha"]
+ ];
+ for(const [title,lang,target,original,step,ingredient] of rows){
+  const src={title,ingredients:["100 g un"],steps:[original]};
+  const v={title:target,ingredients:[ingredient],steps:[step]};
+  assert.deepEqual(translationIssues(src,v,lang),[],title+" "+lang);
+  assert.ok(culinaryGuidance(src,lang).some(g=>g.source===(title==="Bozbaş"?"Bozbaş":"Şeki")));
+  assert.match(translationIssues(src,{...v,steps:[step+" Karıştırın."]},lang).join(),/contains Turkish text/);
+  assert.match(translationIssues({...src,steps:["Kuzu etini pişirin."]},v,lang).join(),/contains Turkish text/);
+ }
+ const src={title:"Analı Kızlı",ingredients:["100 g un"],steps:["Karıştır."]};
+ const v={title:"Аналı кызлы — суп с крупными и мелкими кёфте",ingredients:["100 г муки"],steps:["Смешайте."]};
+ assert.match(translationIssues(src,v,"ru").join(),/title contains Turkish text/);
+ const fixed=normalizeCulinaryCandidate(src,v,"ru");
+ assert.equal(fixed.title,"Аналы кызлы — суп с крупными и мелкими кёфте");
+ assert.equal(v.title,"Аналı кызлы — суп с крупными и мелкими кёфте");
+ assert.equal(fixed.steps,v.steps);assert.equal(fixed.ingredients,v.ingredients);
+ assert.deepEqual(translationIssues(src,fixed,"ru"),[]);
+ assert.equal(normalizeCulinaryCandidate({...src,title:"Başka yemek"},v,"ru"),v);
+ assert.equal(normalizeCulinaryCandidate(src,v,"en"),v);
+});
+
+test("real archive audit fixes Russian title without mutation and without weakening validation",async()=>{
+ const {auditStoredFailures}=await import("./card-qa-recheck.mjs");
+ const {semanticRevision}=await import("./standard-recipe-card.mjs");
+ const r={...raw(),title:"Analı Kızlı",standardCardLanguages:{}};
+ const candidate={title:"Аналı кызлы — суп с крупными и мелкими кёфте",ingredients:["100 г муки"],steps:["Смешайте."]};
+ const archive={failures:[{id:r.id,lang:"ru",revision:semanticRevision(r),candidate}]};
+ const before=JSON.stringify(archive);
+ const report=auditStoredFailures([r],archive,null);
+ assert.equal(report.pass,1);assert.equal(report.fail,0);assert.equal(JSON.stringify(archive),before);
+});
