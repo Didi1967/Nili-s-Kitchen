@@ -1,3 +1,57 @@
+// Shared curated vocabulary for generation and QA. Turkish is the source language.
+const LANGUAGE_ORDER = ["en","de","fr","es","pt","ru","ar","ja","zh"];
+const localized = values => Object.fromEntries(LANGUAGE_ORDER.map((lang,i)=>[lang,values[i]]));
+const ASHURE_WHEAT = {
+  name:"aşurelik buğday",
+  source:/aşurelik\s+buğday/iu,
+  preferred:localized(["hulled wheat","geschälter Weizen","blé mondé","trigo descascarillado","trigo descascado","очищенная пшеница","قمح مقشور","脱皮小麦","去皮小麦"]),
+  targets:{
+    en:/wheat berr|(?:hulled|peeled|pearled)\s+wheat/i,
+    de:/weizenkörner|weizenkorn|geschält\w*\s+weizen/iu,
+    fr:/grains? de blé|blé\s+mondé|blé\s+pelé/iu,
+    es:/granos? de trigo|trigo\s+(?:descascarillado|pelado)/iu,
+    pt:/grãos? de trigo|trigo\s+descascado/iu,
+    ru:/(?:з[её]р(?:на?|ен)\s+пшениц|пшеничн\S*\s+з[её]р[её]?н|очищенн\S*\s+пшениц)/iu,
+    ar:/حبوب\s+(?:ال)?قمح|(?:ال)?قمح\s+(?:ال)?مقشور/u,
+    ja:/小麦粒|脱皮小麦|皮むき小麦/u,
+    zh:/小麦粒|去皮小麦|脱皮小麦|去皮小麥/u
+  }
+};
+// Only these source-aligned culinary names may be retained verbatim in Latin
+// languages. Do not exempt surrounding Turkish prose or arbitrary admin terms.
+const NAMES = [
+  ["lavaş", /lava[şs]h?/iu, ["lavash","Lawasch","lavash","lavash","lavash","лаваш","لافاش","ラヴァシュ","拉瓦什"]],
+  ["pide", /pide/iu, ["pide","Pide","pide","pide","pide","пиде","بيدا","ピデ","皮德饼"]],
+  ["Döner Kebab", /d[öo]ner\s+keba[bp]/iu, ["Döner Kebab","Döner Kebab","döner kebab","döner kebab","döner kebab","дёнер-кебаб","دونر كباب","ドネルケバブ","土耳其旋转烤肉"]],
+  ["İskender Kebap", /[İIıi]skender\s+keba[bp]/iu, ["İskender Kebap","İskender Kebap","İskender kebap","İskender kebap","İskender kebap","искандер-кебаб","إسكندر كباب","イスケンデルケバブ","伊斯肯德尔烤肉"]],
+  ["yufka", /yufka/iu, ["yufka","Yufka","yufka","yufka","yufka","юфка","يوفكا","ユフカ","尤夫卡薄饼"]],
+  ["isot", /[İIıi]sot/iu, ["Urfa pepper","Urfa-Chili","piment d’Urfa","chile de Urfa","pimenta de Urfa","перец Урфа","فلفل أورفا","ウルファ唐辛子","乌尔法辣椒"]],
+  ["tarhana", /tarhana/iu, ["tarhana","Tarhana","tarhana","tarhana","tarhana","тархана","ترهانا","タルハナ","塔尔哈纳"]],
+  ["mahlep", /mahlep/iu, ["mahlab","Mahleb","mahlab","mahlab","mahlab","махлеб","محلب","マハレブ","马哈利布"]],
+  ["za'atar", /za['’]?atar|zaatar/iu, ["za’atar","Za’atar","za’atar","za’atar","za’atar","заатар","زعتر","ザータル","扎塔尔"]],
+  ["labne", /labne[h]?/iu, ["labneh","Labneh","labneh","labneh","labneh","лабне","لبنة","ラブネ","拉布内"]],
+  ["tahin", /tahin[i]?/iu, ["tahini","Tahini","tahini","tahini","tahine","тахини","طحينة","タヒニ","芝麻酱"]],
+  ["sumak", /sumak/iu, ["sumac","Sumach","sumac","sumac","sumagre","сумах","سماق","スマック","漆树香料"]],
+  ["tel kadayıf", /tel\s+kadayıf|kataifi/iu, ["kataifi pastry","Fadenteig (Kadayif)","pâte kataifi","masa kataifi","massa kataifi","тесто катаифи","عجينة كنافة","カダイフ生地","卡达伊夫细丝面团"]],
+  ["nar ekşisi", /nar\s+ekşisi/iu, ["pomegranate molasses","Granatapfelsirup","mélasse de grenade","melaza de granada","melado de romã","гранатовая меласса","دبس الرمان","ザクロモラセス","石榴糖浆"]],
+  ["kaymak", /kaymak/iu, ["kaymak (clotted cream)","Kaymak","kaymak (crème épaisse)","kaymak (nata espesa)","kaymak (nata espessa)","каймак","قيمر","カイマク","凯马克奶油"]],
+  ["freekeh", /freekeh|firik/iu, ["freekeh","Freekeh","freekeh","freekeh","freekeh","фрике","فريكة","フリーカ","弗里克青麦"]],
+  ["gochujang", /gochujang/iu, ["gochujang","Gochujang","gochujang","gochujang","gochujang","кочхуджан","غوتشوجانغ","コチュジャン","韩式辣椒酱"]],
+  ["miso", /miso/iu, ["miso","Miso","miso","miso","missô","мисо","ميسو","味噌","味噌"]],
+  ["masa harina", /masa\s+harina/iu, ["masa harina","Masa Harina","masa harina","masa harina","masa harina","маса харина","ماسا هارينا","マサアリーナ","碱化玉米粉"]]
+].map(([name,source,values])=>({name,source,preferred:localized(values)}));
+// Boundaries respect Unicode letters; common attached Turkish inflections
+// are recognized in source only, not removed from untranslated target prose.
+const sourceNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.source.source+")(?:['’]?(?:lar|ler|ları|leri|la|le|dan|den|da|de|a|e|ı|i|u|ü|yı|yi|yu|yü|ın|in|un|ün|nı|ni|nu|nü|yla|yle))?(?![\\p{L}\\p{N}])","iu");
+const retainedNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.source.source+")(?![\\p{L}\\p{N}])","giu");
+
+export function culinaryGuidance(src,lang) {
+  if(!LANGUAGE_ORDER.includes(lang))return [];
+  const lines=[src.title,...(src.ingredients||[]),...(src.steps||[])].map(v=>String(v||"").normalize("NFKC"));
+  return [ASHURE_WHEAT,...NAMES].filter(rule=>lines.some(line=>sourceNamePattern(rule).test(line)))
+    .map(rule=>({source:rule.name,target:rule.preferred[lang]}));
+}
+
 function sourceIngredientTexts(value) {
   const raw = value.adminIngredientsTr || value.ingredients || [];
   return (Array.isArray(raw) ? raw : String(raw).split(/\r?\n|;+/))
@@ -83,7 +137,7 @@ function normalizeGermanKadayif(source,translated,lang) {
     flour:{source:/\b(?:un|unu)\b/iu,targets:{en:/\bflour\b/i,de:/mehl\b/i,fr:/\bfarine\b/i,es:/\bharina\b/i,pt:/\bfarinha\b/i,ru:/мук/iu,ar:/دقيق/u,ja:/粉/u,zh:/面粉|麦粉/u}},
     bulgur:{source:/\bbulgur\b/iu,targets:{en:/\bbulgur\b/i,de:/\bbulgur\b/i,fr:/\bboulgour\b/i,es:/\bbulgur\b/i,pt:/\bbulgur|trigo para quibe/i,ru:/булгур/iu,ar:/برغل/u,ja:/ブルグル/u,zh:/碎小麦|布格麦/u}},
     allspice:{source:/\byenibahar\b/iu,targets:{en:/\ballspice\b/i,de:/\bpiment\b/i,fr:/piment de la jamaïque/i,es:/pimienta de jamaica/i,pt:/pimenta[- ]da[- ]jamaica/i,ru:/душист.*пер/iu,ar:/بهار حلو|فلفل إفرنجي/u,ja:/オールスパイス/u,zh:/多香果|牙买加胡椒/u}},
-    ashureWheat:{source:/aşurelik\s+buğday/iu,targets:{en:/wheat berr/i,de:/weizenkörner|weizenkorn/iu,fr:/grains? de blé/iu,es:/granos? de trigo/iu,pt:/grãos? de trigo/iu,ru:/(?:з[её]р(?:на?|ен)\s+пшениц|пшеничн\S*\s+з[её]р[её]?н)/iu,ar:/حبوب القمح/u,ja:/小麦粒/u,zh:/小麦粒/u}},
+    ashureWheat:{source:ASHURE_WHEAT.source,targets:ASHURE_WHEAT.targets},
     grapeLeaves:{source:/(?:asma|üzüm)\s+yapra(?:ğı|kları?)/iu,targets:{en:/grape leaves?/i,de:/weinblätter|weinblatt/iu,fr:/feuilles? de vigne/iu,es:/hojas? de parra/iu,pt:/folhas? de videira/iu,ru:/виноградн.*листь/iu,ar:/أوراق العنب/u,ja:/ブドウの葉/u,zh:/葡萄叶/u}}
   };
   const inventedMeat = {
@@ -272,15 +326,8 @@ function stripConventionalBaconMeat(source,translated,lang) {
 // The exception is restricted to a name present in the aligned source field.
 function stripSourceCulinaryNames(value,sourceLine,title=false) {
   let out=String(value||"");const source=String(sourceLine||"");
-  const rules=[
-    /(?<![\p{L}])lava[şs]h?(?![\p{L}])/giu,
-    /(?<![\p{L}])pide(?![\p{L}])/giu,
-    /(?<![\p{L}])d[öo]ner\s+keba[bp](?![\p{L}])/giu,
-    /(?<![\p{L}])[İIıi]skender\s+keba[bp](?![\p{L}])/giu
-  ];
-  for(const rule of rules){
-    rule.lastIndex=0;const present=rule.test(source);rule.lastIndex=0;
-    if(present)out=out.replace(rule,"");
+  for(const rule of NAMES){
+    if(rule.name!=="nar ekşisi" && sourceNamePattern(rule).test(source))out=out.replace(retainedNamePattern(rule),"");
   }
   return out;
 }
