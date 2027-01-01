@@ -3,20 +3,20 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import {planStandardGeneration,mountStandardGeneration} from "./standard-card-generation.mjs";
-import {mountStandardCardRoutes,STANDARD_CARD_VERSION} from "./standard-recipe-card.mjs";
+import {planStandardGeneration,planMissingCatalog,mountStandardGeneration} from "./standard-card-generation.mjs";
+import {mountStandardCardRoutes,STANDARD_CARD_VERSION,semanticRevision} from "./standard-recipe-card.mjs";
 const raw=()=>({id:"recipe",importRecipeId:"NK-000001",status:"approved",title:"Deneme",adminIngredientsTr:"100 g un",adminInstructionsTr:"Karıştır.",image:"/food.jpg",recipeCardUrls:{tr:"/legacy.jpg"},standardCardLanguages:{de:{version:STANDARD_CARD_VERSION}}});
 test("plan skips active cards and excludes hidden/missing recipes, TR no API",()=>{
  const p=planStandardGeneration([raw()],["recipe","absent"],["tr","de","en"],r=>r.image);assert.equal(p.tasks.length,2);assert.equal(p.skipped,1);assert.equal(p.blocked,3);assert.equal(p.calls,1);assert.ok(p.estimate>0);
  assert.throws(()=>planStandardGeneration([raw()],["recipe"],["en","en"],r=>r.image));
  assert.throws(()=>planStandardGeneration([raw()],Array.from({length:501},(_,i)=>String(i)),["en"],r=>r.image));
 });
-function setup({reject=false,qaFail=false,alwaysFail=false,failEnglish=false,rejectCorrection=false}={}){
+function setup({reject=false,qaFail=false,alwaysFail=false,failEnglish=false,rejectCorrection=false,initialRecipes=null,rejectAt=[],httpStatus=null}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nk-standard-generation-")),file=path.join(dir,"jobs.json");
- let recipes=[raw()],paid=0,writes=0,allowBad=false;const requests=[];
+ let recipes=initialRecipes||[raw()],paid=0,writes=0,allowBad=false;const requests=[];
  const auth=()=>{},routes=new Map(),app={get:(p,...f)=>routes.set("get"+p,f),post:(p,...f)=>routes.set("post"+p,f)};
  const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"&&!allowBad?["title contains Turkish text"]:[]};
- mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject||(rejectCorrection&&payload.messages[1].content.includes("qaFeedback")))throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1)||(failEnglish&&payload.messages[0].content.includes("to English.")))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
+ mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject||rejectAt.includes(paid)||(rejectCorrection&&payload.messages[1].content.includes("qaFeedback"))){const error=Error("timeout");if(httpStatus)error.status=httpStatus;throw error;}return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1)||(failEnglish&&payload.messages[0].content.includes("to English.")))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
  mountStandardCardRoutes(app,{...opts,localize:()=>{throw Error("Must not translate on view")},recipeSteps:r=>r.steps,provider:()=>"openai"});
  const call=async(method,p,body={},params={},query={})=>{const h=routes.get(method+p);if(p.startsWith("/admin/standard-generation"))assert.equal(h[0],auth);
  const res={code:200,set(){return this},status(n){this.code=n;return this},json(data){this.data=data;return this}};await h.at(-1)({body,params,query},res);return res};
@@ -41,8 +41,41 @@ test("explicit budget confirmation, batch persisted, draft preview and manual pu
  assert.equal((await t.call("post","/admin/standard-generation/plan",body)).data.count,0);
  }finally{t.cleanup()}
 });
-test("uncertain provider request stops remaining charged tasks, no auto retry or publication",async()=>{
- const t=setup({reject:true});try{const b={ids:["recipe"],languages:["en","fr"]};const p=(await t.call("post","/admin/standard-generation/plan",b)).data;await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});const batch=await t.wait();assert.equal(batch.status,"stopped");assert.equal(batch.jobs[0].status,"failed");assert.equal(batch.jobs[1].status,"cancelled");assert.ok(batch.reserve>0);assert.equal(t.paid(),1);assert.equal(t.writes(),0)}finally{t.cleanup()}
+test("isolated ambiguous request reserves cost but later independent cards continue without retry",async()=>{
+ const t=setup({rejectAt:[1]});try{
+  const b={ids:["recipe"],languages:["en","fr","es"]},base="/admin/standard-generation";
+  const p=(await t.call("post",base+"/plan",b)).data;
+  await t.call("post",base+"/start",{...b,token:p.token,confirm:true});const batch=await t.wait();
+  assert.equal(batch.status,"finished");assert.deepEqual(batch.jobs.map(j=>j.status),["failed","ready","ready"]);
+  assert.equal(batch.jobs[0].attempts,1);assert.equal(batch.uncertainRequests,1);assert.match(batch.jobs[0].error,/devam ediyor/);
+  assert.ok(batch.reserve>0);assert.ok(batch.spent+batch.reserve<=batch.estimate);assert.equal(t.paid(),3);assert.equal(t.writes(),0);
+ }finally{t.cleanup()}
+});
+
+test("systemic auth or quota error immediately stops paid requests; repeated ambiguity trips at three",async()=>{
+ for(const httpStatus of [401,403,429,null]){
+  const t=setup({reject:true,httpStatus});try{
+   const b={ids:["recipe"],languages:["en","fr","es","pt","ru"]},base="/admin/standard-generation";
+   const p=(await t.call("post",base+"/plan",b)).data;
+   await t.call("post",base+"/start",{...b,token:p.token,confirm:true});const batch=await t.wait();
+   const n=httpStatus?1:3;
+   assert.equal(batch.status,"stopped");assert.equal(batch.uncertainRequests,n);assert.equal(t.paid(),n);
+   assert.deepEqual(batch.jobs.map(j=>j.status),[...Array(n).fill("failed"),...Array(5-n).fill("cancelled")]);
+   assert.ok(batch.haltReason);assert.ok(batch.reserve>0);assert.ok(batch.spent+batch.reserve<=batch.estimate);assert.equal(t.writes(),0);
+  }finally{t.cleanup()}
+ }
+});
+
+test("420-card incident at request 173 does not stop the remaining 247 cards",async()=>{
+ const recipes=Array.from({length:420},(_,i)=>({...raw(),id:String(i),standardCardLanguages:{}}));
+ const t=setup({initialRecipes:recipes,rejectAt:[173]});try{
+  const b={bulk:true,languages:["en"]},base="/admin/standard-generation";
+  const p=(await t.call("post",base+"/plan",b)).data;assert.equal(p.count,420);
+  await t.call("post",base+"/start",{...b,token:p.token,confirm:true});const batch=await t.wait();
+  assert.equal(batch.status,"finished");assert.equal(t.paid(),420);assert.equal(batch.uncertainRequests,1);
+  assert.equal(batch.jobs.filter(j=>j.status==="ready").length,419);assert.equal(batch.jobs[172].status,"failed");
+  assert.equal(batch.jobs[419].status,"ready");assert.equal(t.writes(),0);assert.ok(batch.spent+batch.reserve<=batch.estimate);
+ }finally{t.cleanup()}
 });
 
 test("500 card page supported, capped estimate; 501 rejected",()=>{
@@ -215,7 +248,8 @@ test("failed QA correction must not delay or cancel other first-pass cards",asyn
    const batch=await t.wait();
    assert.equal(batch.jobs[0].status,"failed");
    assert.equal(batch.jobs[1].status,"ready");
-   assert.equal(batch.status,rejectCorrection?"stopped":"finished");
+   assert.equal(batch.status,"finished");
+   assert.equal(batch.uncertainRequests,rejectCorrection?1:0);
    assert.equal(t.paid(),3);
    assert.match(t.requests[0].messages[0].content,/to English/);
    assert.match(t.requests[1].messages[0].content,/to French/);
@@ -443,4 +477,55 @@ test("real archive audit fixes Russian title without mutation and without weaken
  const before=JSON.stringify(archive);
  const report=auditStoredFailures([r],archive,null);
  assert.equal(report.pass,1);assert.equal(report.fail,0);assert.equal(JSON.stringify(archive),before);
+});
+
+
+test("catalog plan scans beyond 50 recipes, limits actual missing pairs, skips active, hidden, archived and unchanged failures",()=>{
+ const rows=Array.from({length:60},(_,i)=>({...raw(),id:String(i),standardCardLanguages:i<50?{en:{version:STANDARD_CARD_VERSION}}:{}}));
+ rows[51].publishEnabled=false;rows[52].archived=true;rows[53].image="";
+ const fail={id:"54",lang:"en",revision:semanticRevision(rows[54])};
+ const plan=planMissingCatalog(rows,["en"],r=>r.image,[],[fail]);
+ assert.equal(plan.skipped,50);assert.equal(plan.blocked,1);assert.equal(plan.failedSkipped,1);
+ assert.deepEqual(plan.tasks.map(t=>t.id),["50","55","56","57","58","59"]);
+ assert.equal(plan.remaining,0);
+ const many=Array.from({length:601},(_,i)=>({...raw(),id:String(i),standardCardLanguages:{}}));
+ const large=planMissingCatalog(many,["tr"],r=>r.image);
+ assert.equal(large.tasks.length,500);assert.equal(large.remaining,101);assert.equal(large.calls,0);
+ assert.ok(large.estimate<=1.50);assert.throws(()=>planMissingCatalog(many,["tr","tr"],r=>r.image));
+ const paid=planMissingCatalog(many,["en","de","fr","zh"],r=>r.image);
+ assert.ok(paid.tasks.length<=500);assert.equal(paid.tasks.length+paid.remaining,2404);assert.ok(paid.initialEstimate<=1.5);
+});
+
+test("bulk generation requires explicit confirmation, protects drafts, approves then replans remaining catalog",async()=>{
+ const recipes=Array.from({length:53},(_,i)=>({...raw(),id:String(i),standardCardLanguages:i<51?{tr:{version:STANDARD_CARD_VERSION}}:{}}));
+ const t=setup({initialRecipes:recipes});try{
+  const base="/admin/standard-generation",b={bulk:true,languages:["tr"]};
+  const p=(await t.call("post",base+"/plan",b)).data;
+  assert.equal(p.count,2);assert.equal(p.skipped,51);assert.equal(p.calls,0);assert.equal(t.writes(),0);
+  assert.equal((await t.call("post",base+"/plan",{...b,ids:["51"]})).code,409);
+  assert.equal((await t.call("post",base+"/start",{...b,token:p.token})).code,409);
+  assert.equal((await t.call("post",base+"/start",{...b,token:p.token,confirm:true})).code,200);
+  const batch=await t.wait();assert.deepEqual(batch.bulkLanguages,["tr"]);assert.deepEqual(batch.jobs.map(j=>j.id),["51","52"]);
+  assert.equal(t.writes(),0);assert.equal(t.paid(),0);
+  assert.equal((await t.call("post",base+"/start",{...b,token:p.token,confirm:true})).code,409);
+  assert.equal((await t.call("post",base+"/approve",{batchId:batch.id,confirm:true})).data.published,2);
+  assert.equal((await t.call("post",base+"/plan",b)).data.count,0);
+ }finally{t.cleanup()}
+});
+
+test("bulk workflow keeps previously failed pairs out of automatic subsequent production",async()=>{
+ const t=setup({alwaysFail:true});try{
+  const base="/admin/standard-generation",b={bulk:true,languages:["en"]};
+  const p=(await t.call("post",base+"/plan",b)).data;
+  await t.call("post",base+"/start",{...b,token:p.token,confirm:true});await t.wait();
+  const calls=t.paid(),next=(await t.call("post",base+"/plan",b)).data;
+  assert.equal(next.count,0);assert.equal(next.failedSkipped,1);assert.equal(t.paid(),calls);
+ }finally{t.cleanup()}
+});
+
+test("admin catalog flow is independent of visible recipe cache and offers explicit next batch",()=>{
+ const html=fs.readFileSync(new URL("./admin.html",import.meta.url),"utf8");
+ assert.match(html,/id="bulkStandardGenerate"[^>]+startStandardGeneration\(\[\],selectedRecipeCardLanguages\(\),true\)/);
+ assert.match(html,/bulk\?\{bulk:true,languages\}:\{ids,languages\}/);
+ assert.match(html,/next\.disabled=active\|\|!!ready\|\|batch\.status!=="finished"\|\|!batch\.remaining/);
 });
