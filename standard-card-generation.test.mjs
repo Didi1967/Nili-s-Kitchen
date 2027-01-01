@@ -156,3 +156,37 @@ test("exact selections do not create cross products and terms match whole words"
  assert.equal(p.tasks.length,2);assert.equal(p.tasks[0].guidance.length,1);assert.deepEqual(p.tasks[1].guidance,[]);
  assert.throws(()=>planStandardGeneration(rows,null,null,r=>r.image,[{id:"recipe",lang:"en"},{id:"recipe",lang:"en"}]));
 });
+
+test("Harees: shared preferred wheat names pass QA for all nine translated languages and reject literal dish-purpose translations",async()=>{
+ const {culinaryGuidance,translationIssues}=await import("./card-localization-validation.mjs");
+ const source={title:"Harees",ingredients:["250 g aşurelik buğday"],steps:["Karıştır."]};
+ const translations={
+  en:["Harees","Mix."],de:["Harees","Mischen."],fr:["Harees","Mélanger."],
+  es:["Harees","Mezclar."],pt:["Harees","Misture."],ru:["Харис","Смешайте."],
+  ar:["هريس","اخلط."],ja:["ハリース","混ぜる。"],zh:["哈里斯","混合。"]
+ };
+ for(const [lang,[title,step]] of Object.entries(translations)){
+  const [term]=culinaryGuidance(source,lang);
+  assert.equal(term.source,"aşurelik buğday",lang);
+  assert.deepEqual(translationIssues(source,{title,ingredients:["250 g "+term.target],steps:[step]},lang),[],lang);
+ }
+ for(const [lang,wrong] of [["en","wheat for ashure"],["de","Weizen für Aşure"],["fr","blé pour aşure"],["en","bulgur"]]){
+  const [title,step]=translations[lang];
+  assert.match(translationIssues(source,{title,ingredients:["250 g "+wrong],steps:[step]},lang).join(),/mistranslates ashureWheat/);
+ }
+ assert.deepEqual(culinaryGuidance(source,"tr"),[]);
+});
+
+test("regional vocabulary enters the actual plan, preserves source-aligned names and does not exempt untranslated prose",async()=>{
+ const {culinaryGuidance,translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Döner Kebab",ingredients:["lavaş","100 g tel kadayıf","nar ekşisi"],steps:["Lavaşla servis edin."]};
+ assert.deepEqual(culinaryGuidance(src,"en").map(t=>t.source),["lavaş","Döner Kebab","tel kadayıf","nar ekşisi"]);
+ const [task]=planStandardGeneration([{...raw(),title:src.title,adminIngredientsTr:src.ingredients.join("\n"),adminInstructionsTr:src.steps.join("\n")}],["recipe"],["en"],r=>r.image,null,[{lang:"en",source:"lavaş",target:"wrong"},{lang:"en",source:"nar ekşisi",target:"wrong"}]).tasks;
+ assert.ok(task.guidance.some(g=>g.source==="lavaş"&&g.target==="lavash"));
+ assert.ok(!task.guidance.some(g=>g.target==="wrong"));
+ const plain={title:"Tarhana",ingredients:["100 g tel kadayıf"],steps:["Karıştır."]};
+ assert.deepEqual(translationIssues(plain,{title:"Tarhana",ingredients:["100 g tel kadayıf"],steps:["Mix."]},"en"),[]);
+ assert.ok(translationIssues(plain,{title:"Tarhana",ingredients:["100 g tel kadayıf ve şeker"],steps:["Mix."]},"en").length);
+ assert.ok(translationIssues({...plain,ingredients:["100 g un"]},{title:"Tarhana",ingredients:["100 g tel kadayıf"],steps:["Mix."]},"en").length);
+ assert.ok(translationIssues(src,{title:"Döner Kebab",ingredients:["Lavash","100 g kataifi","nar ekşisi"],steps:["Serve with lavash."]},"en").length);
+});
