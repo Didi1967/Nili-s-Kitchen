@@ -11,12 +11,12 @@ test("plan skips active cards and excludes hidden/missing recipes, TR no API",()
  assert.throws(()=>planStandardGeneration([raw()],["recipe"],["en","en"],r=>r.image));
  assert.throws(()=>planStandardGeneration([raw()],Array.from({length:501},(_,i)=>String(i)),["en"],r=>r.image));
 });
-function setup({reject=false,qaFail=false,alwaysFail=false}={}){
+function setup({reject=false,qaFail=false,alwaysFail=false,failEnglish=false,rejectCorrection=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nk-standard-generation-")),file=path.join(dir,"jobs.json");
  let recipes=[raw()],paid=0,writes=0;const requests=[];
  const auth=()=>{},routes=new Map(),app={get:(p,...f)=>routes.set("get"+p,f),post:(p,...f)=>routes.set("post"+p,f)};
  const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"?["title contains Turkish text"]:[]};
- mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject)throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
+ mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject||(rejectCorrection&&payload.messages[1].content.includes("qaFeedback")))throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1)||(failEnglish&&payload.messages[0].content.includes("to English.")))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
  mountStandardCardRoutes(app,{...opts,localize:()=>{throw Error("Must not translate on view")},recipeSteps:r=>r.steps,provider:()=>"openai"});
  const call=async(method,p,body={},params={},query={})=>{const h=routes.get(method+p);if(p.startsWith("/admin/standard-generation"))assert.equal(h[0],auth);
  const res={code:200,set(){return this},status(n){this.code=n;return this},json(data){this.data=data;return this}};await h.at(-1)({body,params,query},res);return res};
@@ -189,4 +189,136 @@ test("regional vocabulary enters the actual plan, preserves source-aligned names
  assert.ok(translationIssues(plain,{title:"Tarhana",ingredients:["100 g tel kadayıf ve şeker"],steps:["Mix."]},"en").length);
  assert.ok(translationIssues({...plain,ingredients:["100 g un"]},{title:"Tarhana",ingredients:["100 g tel kadayıf"],steps:["Mix."]},"en").length);
  assert.ok(translationIssues(src,{title:"Döner Kebab",ingredients:["Lavash","100 g kataifi","nar ekşisi"],steps:["Serve with lavash."]},"en").length);
+});
+
+
+test("Quesadilla flour-or-corn tortillas: all nine languages, both alternatives, ordinary flour unaffected",async()=>{
+ const {culinaryGuidance,translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Quesadilla",ingredients:["8 un veya mısır tortilla"],steps:["Karıştır."]};
+ const fixtures={en:["Quesadilla","Mix."],de:["Quesadilla","Mischen."],fr:["Quesadilla","Mélanger."],es:["Quesadilla","Mezclar."],pt:["Quesadilla","Misture."],ru:["Кесадилья","Смешайте."],ar:["كيساديلا","اخلط."],ja:["ケサディーヤ","混ぜる。"],zh:["墨西哥夹饼","混合。"]};
+ for(const [lang,[title,step]] of Object.entries(fixtures)){
+  const [term]=culinaryGuidance(src,lang);assert.equal(term.source,"un veya mısır tortilla");
+  assert.deepEqual(translationIssues(src,{title,ingredients:["8 "+term.target],steps:[step]},lang),[],lang);
+ }
+ for(const ingredient of ["8 кукурузных тортильяс","8 пшеничных и кукурузных тортильяс","8 пшеничных или кукурузных","8 пшеничной или кукурузной муки"]){
+  assert.match(translationIssues(src,{title:"Кесадилья",ingredients:[ingredient],steps:["Смешайте."]},"ru").join(),/mistranslates flour-or-corn tortillas/);
+ }
+ assert.match(translationIssues({...src,ingredients:["8 g un"]},{title:"Кесадилья",ingredients:["8 пшеничных тортильяс"],steps:["Смешайте."]},"ru").join(),/mistranslates flour/);
+});
+
+test("failed QA correction must not delay or cancel other first-pass cards",async()=>{
+ for(const rejectCorrection of [false,true]){
+  const t=setup({failEnglish:true,rejectCorrection});try{
+   const b={ids:["recipe"],languages:["en","fr"]};
+   const p=(await t.call("post","/admin/standard-generation/plan",b)).data;
+   await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});
+   const batch=await t.wait();
+   assert.equal(batch.jobs[0].status,"failed");
+   assert.equal(batch.jobs[1].status,"ready");
+   assert.equal(batch.status,rejectCorrection?"stopped":"finished");
+   assert.equal(t.paid(),3);
+   assert.match(t.requests[0].messages[0].content,/to English/);
+   assert.match(t.requests[1].messages[0].content,/to French/);
+   assert.match(JSON.parse(t.requests[2].messages[1].content).qaFeedback,/title contains Turkish text/);
+   assert.equal(t.writes(),0);
+   assert.ok(batch.spent+batch.reserve<=batch.estimate);
+  }finally{t.cleanup()}
+ }
+});
+
+test("reported Egusi and Hoppers Chinese flour, Kibbeh Arabic allspice, source-aligned Mantı name",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const cases=[
+  ["zh","Egusi Soup","埃古西汤","1 su bardağı egusi/kabak çekirdeği unu","1 杯埃古西籽 / 南瓜籽粉","混合。","1 杯面粉"],
+  ["zh","Hoppers","漏斗饼","2 su bardağı pirinç unu","2杯米粉","混合。","2杯小麦粉"],
+  ["ar","Kibbeh","كبة","1 çay kaşığı yenibahar","ملعقة صغيرة من البهار الإفرنجي","اخلط.","ملعقة صغيرة من الفلفل الأسود"]
+ ];
+ for(const [lang,title,localizedTitle,ingredient,target,step,wrong] of cases){
+  const src={title,ingredients:[ingredient],steps:["Karıştır."]};
+  const v={title:localizedTitle,ingredients:[target],steps:[step]};
+  assert.deepEqual(translationIssues(src,v,lang),[],title);
+  assert.ok(translationIssues(src,{...v,ingredients:[wrong]},lang).length,title);
+  if(title==="Hoppers")assert.ok(translationIssues(src,{...v,ingredients:["2杯玉米粉"]},lang).length);
+ }
+ const src={title:"Mantı",ingredients:["100 g un"],steps:["Mantıyı pişirin."]};
+ const v={title:"Mantı",ingredients:["100 g de farine"],steps:["Faites cuire les mantı."]};
+ assert.deepEqual(translationIssues(src,v,"fr"),[]);
+ assert.ok(translationIssues(src,{...v,steps:["Mantıyı pişirin."]},"fr").length);
+ assert.ok(translationIssues({...src,steps:["Pişirin."]},v,"fr").length);
+});
+
+test("regional dish names across five Latin target languages, native French and German titles",async()=>{
+ const {translationIssues,culinaryGuidance}=await import("./card-localization-validation.mjs");
+ const names=["Cağ Kebabı","İzmir Köfte","Harput Köftesi","Tandır Kebabı","Acem Pilavı","İç Pilav","Kulak Çorbası","Arabaşı","Lor Dolması","Şıhıl Mahşi","Dolanger"];
+ const fixtures={en:["100 g flour","Prepare"],de:["100 g Mehl","Bereiten Sie"],fr:["100 g de farine","Préparez"],es:["100 g de harina","Prepare"],pt:["100 g de farinha","Prepare"]};
+ for(const name of names)for(const [lang,[ingredient,verb]] of Object.entries(fixtures)){
+  const src={title:name,ingredients:["100 g un"],steps:[name+" hazırlayın.","Servis edin."]};
+  const v={title:name,ingredients:[ingredient],steps:[verb+" "+name+".",lang==="de"?"Servieren.":lang==="fr"?"Servez.":lang==="es"?"Sirva.":lang==="pt"?"Sirva.":"Serve."]};
+  assert.deepEqual(translationIssues(src,v,lang),[],name+" "+lang);
+  assert.ok(culinaryGuidance(src,lang).some(g=>g.source===name),name+" "+lang);
+  assert.match(translationIssues(src,{...v,steps:[src.steps[0],v.steps[1]]},lang).join(),/step 1 contains Turkish text/);
+ }
+ for(const [title,lang,ingredient,step] of [
+  ["Salade Niçoise","fr","100 g de farine","Mélangez."],["Petits Farcis Niçois","fr","100 g de farine","Mélangez."],
+  ["Königsberger Klopse","de","100 g Mehl","Mischen."],["Grünkohl mit Pinkel","de","100 g Mehl","Mischen."],["Tiroler Gröstl","de","100 g Mehl","Mischen."],
+  ["Crêpes Suzette","fr","100 g de farine","Mélangez."],["Käsespätzle","de","100 g Mehl","Mischen."],["Rösti","de","100 g Mehl","Mischen."]
+ ]){
+  assert.deepEqual(translationIssues({title,ingredients:["100 g un"],steps:["Karıştır."]},{title,ingredients:[ingredient],steps:[step]},lang),[],title);
+ }
+ const source={title:"Sütlü Çorba",ingredients:["100 g un"],steps:["Karıştır."]};
+ assert.match(translationIssues(source,{title:source.title,ingredients:["100 g de farine"],steps:["Mélangez."]},"fr").join(),/title was not translated/);
+});
+
+test("Kulak Çorbası exact Mantı examples; ordinary Turkish text still fails with detailed step diagnostics",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Kulak Çorbası",ingredients:["600 g minik mantı"],steps:["Mantıları pişirin.","Servis edin."]};
+ for(const [lang,ingredient,step,end] of [
+  ["de","600 g kleine Mantı (türkische Teigtaschen)","Kochen Sie die Mantı.","Servieren."],
+  ["fr","600 g de mini raviolis mantı","Faites cuire les mantı.","Servez."],
+  ["es","600 g de mini mantı","Cueza los mantı.","Sirva."],
+  ["pt","600 g de pequenos mantı","Coza os mantı.","Sirva."]
+ ]){
+  const v={title:src.title,ingredients:[ingredient],steps:[step,end]};
+  assert.deepEqual(translationIssues(src,v,lang),[],lang);
+  assert.match(translationIssues(src,{...v,steps:[src.steps[0],end]},lang).join(),/step 1 contains Turkish text.*source: Mantıları pişirin/);
+ }
+});
+
+test("Arabic allspice definite article and Spanish vine leaves with all alternatives",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Yemek",ingredients:["1 çay kaşığı yenibahar"],steps:["Karıştır."]};
+ for(const ingredient of ["ملعقة صغيرة من البهار الحلو","ملعقة صغيرة من البهار الإفرنجي","ملعقة صغيرة من البهار الحلو (الفلفل الإفرنجي)"]){
+  assert.deepEqual(translationIssues(src,{title:"طبق",ingredients:[ingredient],steps:["اخلط."]},"ar"),[]);
+ }
+ assert.match(translationIssues(src,{title:"طبق",ingredients:["ملعقة صغيرة من الفلفل الأسود"],steps:["اخلط."]},"ar").join(),/mistranslates allspice/);
+ const leaves={title:"Capuns",ingredients:["12-16 adet dolmalık sebze, lahana/pazı/taro yaprağı veya asma yaprağı"],steps:["Hazırlayın."]};
+ for(const ingredient of ["12-16 unidades de verduras para rellenar, hojas de col/acelga/taro o de vid","12-16 verduras para rellenar, hojas de col/acelga/taro o de vid","12-16 hojas de repollo, acelga, taro o parra"]){
+  assert.deepEqual(translationIssues(leaves,{title:"Capuns",ingredients:[ingredient],steps:["Prepare."]},"es"),[]);
+ }
+ assert.match(translationIssues(leaves,{title:"Capuns",ingredients:["12-16 hojas de vid"],steps:["Prepare."]},"es").join(),/mistranslates grapeLeaves alternatives/);
+});
+
+test("Japanese source-supported names and units do not invent lamb; standalone lamb remains blocked",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ for(const [title,target] of [["Clam Chowder","クラムチャウダー"],["Flammkuchen","フラムクーヘン"],["Bramboráky","ブラムボラーキ"],["Żurek","ジュレック"],["Tiroler Gröstl","チロル風グルストル"]]){
+  const src={title,ingredients:["100 g un"],steps:["Karıştır."]};
+  const v={title:target,ingredients:["100 グラムの小麦粉"],steps:["混ぜる。"]};
+  assert.deepEqual(translationIssues(src,v,"ja"),[],title);
+  for(const bad of ["ラム肉を加える。","ラムを加える。","牛肉を加える。"]){
+   assert.match(translationIssues(src,{...v,steps:[bad]},"ja").join(),/invents a meat type/,title);
+  }
+  assert.deepEqual(translationIssues(src,{...v,ingredients:["100 グ ラムの小麦粉"]},"ja"),[],title);
+ }
+ assert.match(translationIssues({title:"別の料理",ingredients:["100 g un"],steps:["Karıştır."]},{title:"別の料理",ingredients:["100 g 小麦粉"],steps:["クラムを加える。"]},"ja").join(),/invents a meat type/);
+});
+
+test("English or Chinese roast beef is explicit evidence only in matching source field",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ const src={title:"Smørrebrød",ingredients:["100 g roast beef"],steps:["Servis edin."]};
+ for(const [lang,title,ingredient,step,bad] of [["en","Smørrebrød","100 g roast beef","Serve.","Add chicken."],["zh","丹麦开放三明治","100克烤牛肉","上桌。","加入鸡肉。"]]){
+  const v={title,ingredients:[ingredient],steps:[step]};
+  assert.deepEqual(translationIssues(src,v,lang),[]);
+  assert.match(translationIssues({...src,ingredients:["100 g et"]},v,lang).join(),/invents a meat type/);
+  assert.match(translationIssues(src,{...v,steps:[bad]},lang).join(),/invents a meat type.*step 1/);
+ }
 });
