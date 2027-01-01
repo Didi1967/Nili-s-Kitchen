@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {createHash,randomUUID} from "node:crypto";
 import {CARD_LABELS,STANDARD_CARD_VERSION,sourceText,semanticRevision,standardActive,translationRevision,canonicalPilotTranslation,checkedPilotTranslation,buildStandardCard} from "./standard-recipe-card.mjs";
-const MODEL="gpt-6-luna",MAX_OUTPUT=3500,LIMIT=500,BUDGET=1.50;
+const MODEL="gpt-6-luna",MAX_OUTPUT=3500,LIMIT=500,BUDGET=1.50,MAX_UNCERTAIN_REQUESTS=3;
 const langs={tr:"Turkish",en:"English",de:"German",fr:"French",es:"Spanish",pt:"Portuguese",ru:"Russian",ar:"Arabic",ja:"Japanese",zh:"Simplified Chinese"};
 const text=v=>String(v??"").trim();
 const digest=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -85,7 +85,7 @@ function atomic(file,value){
 }
 async function requestTranslation(payload,key){
  const r=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
- if(!r.ok)throw Error("OpenAI HTTP "+r.status);
+ if(!r.ok){const error=Error("OpenAI HTTP "+r.status);error.status=r.status;throw error;}
  const json=await r.json(),u=json.usage;
  if(!Number.isInteger(u?.prompt_tokens)||!Number.isInteger(u?.completion_tokens)||u.prompt_tokens<0||u.completion_tokens<0)throw Error("Kullanım bilgisi alınamadı");
  return {usage:u,content:json.choices?.[0]?.message?.content,finish:json.choices?.[0]?.finish_reason};
@@ -108,7 +108,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
   }
   return state;
  };
- const summary=()=>{const s=load();if(!s)return null;return {id:s.id,status:s.status,bulkLanguages:s.bulkLanguages||null,remaining:s.remaining??null,model:MODEL,estimate:s.estimate,spent:s.spent,reserve:s.reserve||0,jobs:s.jobs.map(({record,candidate,guidance,...j})=>j)};};
+ const summary=()=>{const s=load();if(!s)return null;return {id:s.id,status:s.status,bulkLanguages:s.bulkLanguages||null,remaining:s.remaining??null,model:MODEL,estimate:s.estimate,spent:s.spent,reserve:s.reserve||0,uncertainRequests:s.uncertainRequests||0,haltReason:s.haltReason||null,jobs:s.jobs.map(({record,candidate,guidance,...j})=>j)};};
  const getRaw=id=>{const matches=readRecipes().filter(r=>String(r.id)===id);return matches.length===1&&published(matches[0])?matches[0]:null;};
  const fail=(res,status,error)=>res.status(status).json({success:false,error});
  const run=async()=>{
@@ -137,7 +137,23 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
        const u=reply.usage;
        if(!Number.isInteger(u?.prompt_tokens)||!Number.isInteger(u?.completion_tokens)||u.prompt_tokens<0||u.completion_tokens<0)throw Error("Kullanım bilgisi yok");
        state.spent+=cost(u.prompt_tokens,u.completion_tokens);
-      }catch(e){state.reserve=(state.reserve||0)+limit;j.status="failed";j.error="API isteği belirsiz/başarısız; otomatik tekrar yok. Parti güvenlik nedeniyle durduruldu.";state.stop=true;break attemptJob}
+      }catch(e){
+       // Never repeat an ambiguous charge. Reserve its full upper estimate
+       // and allow other independent cards, unless the provider signals a
+       // systemic problem or the batch's uncertainty circuit breaker opens.
+       state.reserve=(state.reserve||0)+limit;
+       state.uncertainRequests=(state.uncertainRequests||0)+1;
+       const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599?e.status:null;
+       const systemic=status!==null&&status<500&&![408,409,422,425].includes(status);
+       const reason=status?"HTTP "+status:["TimeoutError","AbortError"].includes(e?.name)?"Zaman aşımı/bağlantı kesildi":"Yanıt veya kullanım bilgisi belirsiz";
+       j.status="failed";j.error="API isteği başarısız ("+reason+"); tahmin rezervde, otomatik tekrar yok.";
+       if(systemic||state.uncertainRequests>=MAX_UNCERTAIN_REQUESTS){
+        state.stop=true;
+        state.haltReason=systemic?"API genel erişim/istek sınırı: HTTP "+status:"Partide "+MAX_UNCERTAIN_REQUESTS+" belirsiz API isteği; güvenlik durdurması.";
+        j.error+=" "+state.haltReason;
+       }else if(!state.stop)j.error+=" Diğer kartların üretimi devam ediyor.";
+       break attemptJob;
+      }
       try{if(reply.finish!=="stop")throw Error("Eksik model yanıtı");v=JSON.parse(reply.content)}
       catch(e){j.status="failed";j.error="Model yanıtı geçersiz.";if(attempt===1)retryable.add(j);save();break attemptJob}
      }

@@ -1697,7 +1697,8 @@ function openStandardGeneration(){
    const r=await adminFetch(endpoint+"/status"),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"Durum alınamadı");
    batch=d.batch;if(!batch){status.textContent="Henüz üretim yok.";return}
    const ready=batch.jobs.filter(j=>j.status==="ready").length,done=batch.jobs.filter(j=>!["queued","running"].includes(j.status)).length,active=batch.status==="running";
-   status.textContent=done+"/"+batch.jobs.length+" tamamlandı · "+ready+" onay bekliyor · Tahmini harcama $"+Number(batch.spent||0).toFixed(5)+(batch.reserve?" · Belirsiz rezerv $"+batch.reserve.toFixed(5):"");
+   const errors=batch.jobs.filter(j=>j.status==="failed").length,unprocessed=batch.jobs.filter(j=>["cancelled","interrupted","blocked"].includes(j.status)).length;
+   status.textContent=done+"/"+batch.jobs.length+" sonuçlandı · "+ready+" onay bekliyor · "+errors+" hata · "+unprocessed+" üretilmedi · Tahmini harcama $"+Number(batch.spent||0).toFixed(5)+(batch.reserve?" · Belirsiz rezerv $"+batch.reserve.toFixed(5):"")+(batch.uncertainRequests?" · API hatası "+batch.uncertainRequests:"")+(batch.haltReason?" · "+batch.haltReason:"");
    approve.disabled=active||!ready;discard.disabled=active||!ready;stop.disabled=!active;
    next.hidden=!batch.bulkLanguages;next.disabled=active||!!ready||batch.status!=="finished"||!batch.remaining;
    const serial=JSON.stringify(batch.jobs);if(serial===last)return;last=serial;rows.replaceChildren();
