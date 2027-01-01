@@ -17,10 +17,29 @@ const ASHURE_WHEAT = {
     zh:/小麦粒|去皮小麦|脱皮小麦|去皮小麥/u
   }
 };
+// A tortilla is a prepared bread, not a separate ingredient of loose flour.
+const TORTILLA_ALTERNATIVE = {
+  name:"un veya mısır tortilla",
+  source:/un\s+veya\s+mısır\s+tortilla/iu,
+  preferred:localized(["flour or corn tortillas","Weizen- oder Maistortillas","tortillas de blé ou de maïs","tortillas de harina o de maíz","tortilhas de trigo ou de milho","пшеничных или кукурузных тортильяс","تورتيلا القمح أو الذرة","小麦粉またはトウモロコシのトルティーヤ","小麦或玉米墨西哥薄饼"]),
+  components:{
+    en:[/\b(?:flour|wheat)\b/i,/\bcorn\b/i,/\bor\b/i,/\btortillas?\b/i],
+    de:[/weizen|mehl/iu,/mais/iu,/\boder\b/iu,/tortillas?/iu],
+    fr:[/blé|farine/iu,/maïs/iu,/\bou\b/iu,/tortillas?/iu],
+    es:[/harina|trigo/iu,/maíz/iu,/\bo\b/iu,/tortillas?/iu],
+    pt:[/farinha|trigo/iu,/milho/iu,/\bou\b/iu,/tortilhas?/iu],
+    ru:[/пшенич|пшениц|мук/iu,/кукуруз/iu,/или|либо/iu,/тортиль|тортил/iu],
+    ar:[/قمح|دقيق/u,/ذرة/u,/أو/u,/تورتيلا|تورتيل/u],
+    ja:[/小麦/u,/トウモロコシ|とうもろこし|コーン/u,/または|又は|もしくは|か/u,/トルティーヤ/u],
+    zh:[/小麦|小麥|面粉|麵粉/u,/玉米/u,/或/u,/薄饼|薄餅|卷饼|捲餅|饼皮|餅皮|托蒂亚|托蒂亞/u]
+  }
+};
+const tortillaAlternativeLine = /^(?:\d+(?:[.,/−-]\d+)?\s*(?:adet\s+)?)?un\s+veya\s+mısır\s+tortilla(?:lar)?[. ]*$/iu;
 // Only these source-aligned culinary names may be retained verbatim in Latin
 // languages. Do not exempt surrounding Turkish prose or arbitrary admin terms.
 const NAMES = [
   ["lavaş", /lava[şs]h?/iu, ["lavash","Lawasch","lavash","lavash","lavash","лаваш","لافاش","ラヴァシュ","拉瓦什"]],
+  ["mantı", /mant[ıi]/iu, ["manti (dumplings)","Mantı","mantı (raviolis turcs)","mantı","mantı","манты","مانتي","マントゥ","曼特饺子"]],
   ["pide", /pide/iu, ["pide","Pide","pide","pide","pide","пиде","بيدا","ピデ","皮德饼"]],
   ["Döner Kebab", /d[öo]ner\s+keba[bp]/iu, ["Döner Kebab","Döner Kebab","döner kebab","döner kebab","döner kebab","дёнер-кебаб","دونر كباب","ドネルケバブ","土耳其旋转烤肉"]],
   ["İskender Kebap", /[İIıi]skender\s+keba[bp]/iu, ["İskender Kebap","İskender Kebap","İskender kebap","İskender kebap","İskender kebap","искандер-кебаб","إسكندر كباب","イスケンデルケバブ","伊斯肯德尔烤肉"]],
@@ -48,7 +67,7 @@ const retainedNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.sou
 export function culinaryGuidance(src,lang) {
   if(!LANGUAGE_ORDER.includes(lang))return [];
   const lines=[src.title,...(src.ingredients||[]),...(src.steps||[])].map(v=>String(v||"").normalize("NFKC"));
-  return [ASHURE_WHEAT,...NAMES].filter(rule=>lines.some(line=>sourceNamePattern(rule).test(line)))
+  return [ASHURE_WHEAT,TORTILLA_ALTERNATIVE,...NAMES].filter(rule=>lines.some(line=>sourceNamePattern(rule).test(line)))
     .map(rule=>({source:rule.name,target:rule.preferred[lang]}));
 }
 
@@ -136,7 +155,7 @@ function normalizeGermanKadayif(source,translated,lang) {
   const requiredTerms = {
     flour:{source:/\b(?:un|unu)\b/iu,targets:{en:/\bflour\b/i,de:/mehl\b/i,fr:/\bfarine\b/i,es:/\bharina\b/i,pt:/\bfarinha\b/i,ru:/мук/iu,ar:/دقيق/u,ja:/粉/u,zh:/面粉|麦粉/u}},
     bulgur:{source:/\bbulgur\b/iu,targets:{en:/\bbulgur\b/i,de:/\bbulgur\b/i,fr:/\bboulgour\b/i,es:/\bbulgur\b/i,pt:/\bbulgur|trigo para quibe/i,ru:/булгур/iu,ar:/برغل/u,ja:/ブルグル/u,zh:/碎小麦|布格麦/u}},
-    allspice:{source:/\byenibahar\b/iu,targets:{en:/\ballspice\b/i,de:/\bpiment\b/i,fr:/piment de la jamaïque/i,es:/pimienta de jamaica/i,pt:/pimenta[- ]da[- ]jamaica/i,ru:/душист.*пер/iu,ar:/بهار حلو|فلفل إفرنجي/u,ja:/オールスパイス/u,zh:/多香果|牙买加胡椒/u}},
+    allspice:{source:/\byenibahar\b/iu,targets:{en:/\ballspice\b/i,de:/\bpiment\b/i,fr:/piment de la jamaïque/i,es:/pimienta de jamaica/i,pt:/pimenta[- ]da[- ]jamaica/i,ru:/душист.*пер/iu,ar:/بهار حلو|فلفل\s+(?:ال)?إفرنجي|بهار\s+(?:ال)?إفرنجي/u,ja:/オールスパイス/u,zh:/多香果|牙买加胡椒/u}},
     ashureWheat:{source:ASHURE_WHEAT.source,targets:ASHURE_WHEAT.targets},
     grapeLeaves:{source:/(?:asma|üzüm)\s+yapra(?:ğı|kları?)/iu,targets:{en:/grape leaves?/i,de:/weinblätter|weinblatt/iu,fr:/feuilles? de vigne/iu,es:/hojas? de parra/iu,pt:/folhas? de videira/iu,ru:/виноградн.*листь/iu,ar:/أوراق العنب/u,ja:/ブドウの葉/u,zh:/葡萄叶/u}}
   };
@@ -172,6 +191,11 @@ function normalizeGermanKadayif(source,translated,lang) {
       if (hasLetters(text) && targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} is not in ${targetLang} script`);
       if (englishLeakByTarget[targetLang]?.test(String(text))) issues.push(`ingredient ${index + 1} contains English text`);
       Object.entries(requiredTerms).forEach(([term,rule]) => {
+      if(term === "flour" && tortillaAlternativeLine.test(sourceText.trim())) {
+        const components=TORTILLA_ALTERNATIVE.components[targetLang];
+        if(components && !components.every(pattern=>pattern.test(String(text)))) issues.push(`ingredient ${index+1} mistranslates flour-or-corn tortillas`);
+        return;
+      }
       if(term === "flour" && breadcrumbRule(sourceText,targetLang)) {
         if(!breadcrumbRule(sourceText,targetLang).test(String(text))) issues.push(`ingredient ${index+1} mistranslates breadcrumbs`);
         return;
@@ -242,6 +266,11 @@ export function translationIssues(source, candidate, lang) {
 }
 
 export function chineseSpecialFlour(source) {
+  if (/egusi\s*\/\s*kabak\s+çekirdeği\s+unu?/iu.test(source))
+    return /(?=.*(?:埃古西|埃古斯|埃古锡|埃古西瓜|西非甜瓜)籽)(?=.*南瓜籽粉)(?=.*(?:[／/]|或))/u;
+  if (/kabak\s+çekirdeği\s+unu?/iu.test(source)) return /南瓜籽粉|南瓜子粉/u;
+  if (/pirinç\s+unu?/iu.test(source)) return /(?<![玉糯])米粉|大米粉|粘米粉|籼米粉|秈米粉/u;
+
   if (/nohut\s+unu?/iu.test(source)) return /鹰嘴豆粉|鷹嘴豆粉/u;
   if (/mısır\s+unu?/iu.test(source)) return /玉米(?:面|粉)/u;
   if (/badem\s+unu?/iu.test(source)) return /杏仁粉/u;
