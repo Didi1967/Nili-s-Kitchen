@@ -1004,6 +1004,7 @@ body {
         </div>
         <div id="approvedManagerSummary" class="approved-manager-summary"></div>
         <div class="approved-row-actions" style="margin:0 0 12px">
+          <button id="bulkStandardGenerate" class="primary" type="button" onclick="startStandardGeneration([],selectedRecipeCardLanguages(),true)">Tüm sayfalardaki eksik kartları üret</button>
           <button type="button" onclick="toggleVisibleRecipeCardSelection(true)">Bu sayfadakileri seç</button>
           <button type="button" onclick="toggleVisibleRecipeCardSelection(false)">Seçimi temizle</button>
           <span id="selectedRecipeCardCount" class="admin-status-line">0 yemek seçildi</span>
@@ -1014,7 +1015,7 @@ body {
       <div class="admin-table-card" style="margin-top:18px">
         <h2>Standart tarif kartı üretimi</h2>
         <button class="primary" type="button" onclick="openCardMetadataReview()">Eksik kart bilgilerini incele / onayla</button>
-        <p class="admin-status-line">Yukarıdan yemekleri seç, dilleri belirle ve üretimi başlat. Hazır kartlar onaydan sonra siteye bağlanır. Yeni kartı olmayan tarifler ilk tarif görünümünde kalır. Mevcut aktif kartlar yeniden üretilmez.</p>
+        <p class="admin-status-line">Yukarıdan yemekleri seç, dilleri belirle ve üretimi başlat. Hazır kartlar onaydan sonra siteye bağlanır. Yeni kartı olmayan tarifler ilk tarif görünümünde kalır. Mevcut aktif kartlar yeniden üretilmez. Toplu üretim tüm yayındaki tarifleri tarar; seçili dillerde en fazla 500 eksik kartı bir partide hazırlar. Hatalı kartlar ayrı hata listesinden yönetilir.</p>
         <div style="display:grid;gap:10px;margin:14px 0;padding:12px;border:1px solid #eadcc7;border-radius:16px;background:#fff">
           <strong>Üretilecek dilleri seç</strong>
           <div id="recipeCardLanguageChoices" style="display:flex;flex-wrap:wrap;gap:8px 14px">
@@ -1577,6 +1578,7 @@ function updateSelectedRecipeCardCount() {
   const button = document.getElementById("selectedRecipeCardButton");
   if(button) button.disabled = selectedRecipeCardIds.size === 0;
   const newButton=document.getElementById("newStandardGenerate");if(newButton)newButton.disabled=selectedRecipeCardIds.size===0||standardStartBusy;
+  const bulkButton=document.getElementById("bulkStandardGenerate");if(bulkButton)bulkButton.disabled=standardStartBusy;
   const deleteButton = document.getElementById("selectedRecipeCardsDeleteButton");
   if(deleteButton) deleteButton.disabled = selectedRecipeCardIds.size === 0;
 }
@@ -1662,18 +1664,20 @@ async function openRecipeCardLanguages(id){
  }catch(e){root.textContent=e.message;}
 }
 let standardStartBusy=false;
-async function startStandardGeneration(ids,languages){
+async function startStandardGeneration(ids,languages,bulk=false){
  if(standardStartBusy)return;
- if(!ids.length||!languages.length){alert("Yemek ve dil seç.");return}
- if(ids.length*languages.length>500){alert("Her seferinde en fazla 500 kart seç.");return}
+ if((!bulk&&!ids.length)||!languages.length){alert("Yemek ve dil seç.");return}
+ if(!bulk&&ids.length*languages.length>500){alert("Her seferinde en fazla 500 kart seç.");return}
  standardStartBusy=true;updateSelectedRecipeCardCount();
  try{
   const base=API_BASE+"/admin/standard-generation",opts={method:"POST",headers:{"Content-Type":"application/json"}};
-  const r=await adminFetch(base+"/plan",{...opts,body:JSON.stringify({ids,languages})}),p=await r.json();
+  const selection=bulk?{bulk:true,languages}:{ids,languages};
+  const r=await adminFetch(base+"/plan",{...opts,body:JSON.stringify(selection)}),p=await r.json();
   if(!r.ok||!p.success)throw Error(p.error||"Ön kontrol başarısız");
-  if(!p.count){alert("Yeni kart yok. "+p.skipped+" aktif, "+p.blocked+" uygun değil.");return}
-  if(!confirm(p.count+" kart · "+p.calls+" çeviri isteği · "+p.skipped+" aktif atlanacak · "+p.blocked+" uygun değil. İlk deneme üst tahmini: $"+Number(p.initialEstimate??p.estimate).toFixed(4)+". Bir kalite düzeltmesi dahil tahmini azami: $"+p.estimate.toFixed(4)+". Üretim başlasın mı?"))return;
-  const q=await adminFetch(base+"/start",{...opts,body:JSON.stringify({ids,languages,token:p.token,confirm:true})}),d=await q.json();if(!q.ok||!d.success)throw Error(d.error||"Üretim başlatılamadı");
+  const scope=bulk?"TÜM YAYINDAKİ TARİFLER (sayfa/filtre bağımsız)\n"+(p.count+Number(p.remaining||0))+" üretilebilir eksik kart · "+Number(p.failedSkipped||0)+" hatalı kart ayrı listede.\nBu partiden sonra "+Number(p.remaining||0)+" eksik kart kalacak.\n":"";
+  if(!p.count){alert(scope+"Yeni kart yok. "+p.skipped+" aktif, "+p.blocked+" uygun değil.");return}
+  if(!confirm(scope+p.count+" kart · "+p.calls+" çeviri isteği · "+p.skipped+" aktif atlanacak · "+p.blocked+" uygun değil. İlk deneme üst tahmini: $"+Number(p.initialEstimate??p.estimate).toFixed(4)+". Bir kalite düzeltmesi dahil tahmini azami: $"+p.estimate.toFixed(4)+". Üretim başlasın mı?"))return;
+  const q=await adminFetch(base+"/start",{...opts,body:JSON.stringify({...selection,token:p.token,confirm:true})}),d=await q.json();if(!q.ok||!d.success)throw Error(d.error||"Üretim başlatılamadı");
   selectedRecipeCardIds.clear();loadApprovedRecipeManager(approvedRecipePage);openStandardGeneration();
  }catch(e){alert(e.message)}
  finally{standardStartBusy=false;updateSelectedRecipeCardCount()}
@@ -1681,9 +1685,9 @@ async function startStandardGeneration(ids,languages){
 function openStandardGeneration(){
  const old=document.getElementById("nkStandardGeneration");if(old)return;
  const modal=document.createElement("div");modal.id="nkStandardGeneration";modal.style.cssText="position:fixed;inset:0;z-index:12000;background:#172033aa;padding:12px;overflow:auto";
- modal.innerHTML='<section style="max-width:850px;margin:auto;border-radius:14px;background:#fffaf3;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="font-size:20px">Standart kartlar</h2><button data-close>← Geri</button></div><p data-status role="status">Yükleniyor…</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button data-stop disabled>Üretimi durdur</button><button data-approve class="primary" disabled>Hazır kartları onayla</button><button data-discard disabled>Taslakları sil</button></div><div data-rows></div></section>';
+ modal.innerHTML='<section style="max-width:850px;margin:auto;border-radius:14px;background:#fffaf3;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="font-size:20px">Standart kartlar</h2><button data-close>← Geri</button></div><p data-status role="status">Yükleniyor…</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button data-stop disabled>Üretimi durdur</button><button data-approve class="primary" disabled>Hazır kartları onayla</button><button data-discard disabled>Taslakları sil</button><button data-next class="primary" hidden disabled>Sonraki eksik kartları üret</button></div><div data-rows></div></section>';
  document.body.appendChild(modal);
- const $=q=>modal.querySelector(q),status=$("[data-status]"),rows=$("[data-rows]"),approve=$("[data-approve]"),stop=$("[data-stop]"),discard=$("[data-discard]");
+ const $=q=>modal.querySelector(q),status=$("[data-status]"),rows=$("[data-rows]"),approve=$("[data-approve]"),stop=$("[data-stop]"),discard=$("[data-discard]"),next=$("[data-next]");
  let batch=null,busy=false,last="",timer;
  const endpoint=API_BASE+"/admin/standard-generation";
  const labels={queued:"Bekliyor",running:"Üretiliyor",ready:"Onay bekliyor",published:"Aktif",failed:"Hata",blocked:"Engellendi",interrupted:"Kesildi",cancelled:"İptal",discarded:"Silindi"};
@@ -1695,6 +1699,7 @@ function openStandardGeneration(){
    const ready=batch.jobs.filter(j=>j.status==="ready").length,done=batch.jobs.filter(j=>!["queued","running"].includes(j.status)).length,active=batch.status==="running";
    status.textContent=done+"/"+batch.jobs.length+" tamamlandı · "+ready+" onay bekliyor · Tahmini harcama $"+Number(batch.spent||0).toFixed(5)+(batch.reserve?" · Belirsiz rezerv $"+batch.reserve.toFixed(5):"");
    approve.disabled=active||!ready;discard.disabled=active||!ready;stop.disabled=!active;
+   next.hidden=!batch.bulkLanguages;next.disabled=active||!!ready||batch.status!=="finished"||!batch.remaining;
    const serial=JSON.stringify(batch.jobs);if(serial===last)return;last=serial;rows.replaceChildren();
    for(const j of batch.jobs){
     const card=document.createElement("div");card.style.cssText="display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding:9px;border-bottom:1px solid #e6dac4";
@@ -1705,12 +1710,13 @@ function openStandardGeneration(){
   }catch(e){status.textContent=e.message}
  }
  async function action(name,question){
-  if(busy||!batch||!confirm(question))return;busy=true;approve.disabled=stop.disabled=discard.disabled=true;
+  if(busy||!batch||!confirm(question))return;busy=true;approve.disabled=stop.disabled=discard.disabled=next.disabled=true;
   try{const r=await adminFetch(endpoint+"/"+name,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({batchId:batch.id,confirm:true})}),d=await r.json();if(!r.ok||!d.success)throw Error(d.error||"İşlem başarısız");if(name==="approve"){alert(d.published+" kart sitede aktif.");loadApprovedRecipeManager(approvedRecipePage)}}catch(e){alert(e.message)}finally{busy=false;refresh()}
  }
  approve.onclick=()=>action("approve","Partideki tüm hazır kartlar sitede etkinleştirilsin mi?");
  discard.onclick=()=>action("discard","Hazır taslaklar silinsin mi? Harcanan çeviri ücreti geri alınmaz.");
  stop.onclick=()=>action("stop","Kuyruk durdurulsun mu? Devam eden istek ücretlendirilebilir.");
+ next.onclick=()=>{if(busy||next.disabled||!batch?.bulkLanguages)return;const languages=batch.bulkLanguages;clearInterval(timer);modal.remove();startStandardGeneration([],languages,true)};
  $("[data-close]").onclick=()=>{clearInterval(timer);modal.remove()};
  refresh();timer=setInterval(refresh,2500);
 }

@@ -24,6 +24,39 @@ function guidanceFor(src,lang,glossary){
  const keys=new Set(curated.map(g=>normalizeTerm(g.source)));
  return [...curated,...admin.filter(g=>!keys.has(normalizeTerm(g.source)))];
 }
+function generationTask(r,id,lang,src,glossary){
+ const guidance=guidanceFor(src,lang,glossary),payload=lang==="tr"?null:body(src,lang,"",guidance);
+ return {id,displayId:r.importRecipeId||id,title:src.title,lang,revision:semanticRevision(r),guidance,upper:payload?upper(payload):0,retryUpper:payload?upper(body(src,lang,"X".repeat(3600),guidance)):0};
+}
+function eligibleSource(r,photo){
+ if(!r||!published(r)||!photo(r))return null;
+ const src=source(r);
+ return src.title&&src.ingredients.length&&src.steps.length&&JSON.stringify(src).length<=8500?src:null;
+}
+export function planMissingCatalog(recipes,languages,photo,glossary=[],failures=[]){
+ if(!Array.isArray(languages)||!languages.length||new Set(languages).size!==languages.length||languages.some(l=>!Object.hasOwn(langs,l)))throw Error("Geçerli dilleri seçin.");
+ const lookup=new Map(),failed=new Map(failures.map(f=>[pairKey(f.id,f.lang),f.revision]));
+ for(const r of recipes){const id=String(r.id??"");if(id)lookup.set(id,lookup.has(id)?null:r);}
+ const tasks=[];let skipped=0,blocked=0,failedSkipped=0,remaining=0,initialEstimate=0;
+ for(const [id,r] of lookup){
+  if(r&&!published(r))continue;
+  const src=eligibleSource(r,photo);
+  if(!src){blocked+=languages.length;continue}
+  const revision=semanticRevision(r);
+  for(const lang of languages){
+   if(standardActive(r,lang)){skipped++;continue}
+   if(failed.get(pairKey(id,lang))===revision){failedSkipped++;continue}
+   // Keep the existing per-batch job and spend caps. Count all deferred
+   // eligible pairs, never silently truncate the catalog.
+   if(tasks.length===LIMIT){remaining++;continue}
+   const task=generationTask(r,id,lang,src,glossary);
+   if(initialEstimate+task.upper>BUDGET){remaining++;continue}
+   tasks.push(task);initialEstimate+=task.upper;
+  }
+ }
+ const estimate=Math.min(BUDGET,initialEstimate+tasks.reduce((n,t)=>n+t.retryUpper,0));
+ return {tasks,skipped,blocked,failedSkipped,remaining,estimate,initialEstimate,token:digest({bulk:true,languages,tasks,skipped,blocked,failedSkipped,remaining}),calls:tasks.filter(t=>t.lang!=="tr").length};
+}
 export function planStandardGeneration(recipes,ids,languages,photo,pairs=null,glossary=[]){
  let selected=pairs;
  if(selected===null){
@@ -35,12 +68,10 @@ export function planStandardGeneration(recipes,ids,languages,photo,pairs=null,gl
  const lookup=new Map();for(const r of recipes){const id=String(r.id);if(lookup.has(id))lookup.set(id,null);else lookup.set(id,r);}
  for(const {id,lang} of selected){
   const r=lookup.get(id);
-  if(!r||!published(r)||!photo(r)){blocked++;continue}
-  const src=source(r);
-  if(!src.title||!src.ingredients.length||!src.steps.length||JSON.stringify(src).length>8500){blocked++;continue}
+  const src=eligibleSource(r,photo);
+  if(!src){blocked++;continue}
   if(standardActive(r,lang)){skipped++;continue}
-  const guidance=guidanceFor(src,lang,glossary),payload=lang==="tr"?null:body(src,lang,"",guidance);
-  tasks.push({id,displayId:r.importRecipeId||id,title:src.title,lang,revision:semanticRevision(r),guidance,upper:payload?upper(payload):0,retryUpper:payload?upper(body(src,lang,"X".repeat(3600),guidance)):0});
+  tasks.push(generationTask(r,id,lang,src,glossary));
  }
  const initialEstimate=tasks.reduce((n,t)=>n+t.upper,0);
  if(initialEstimate>BUDGET)throw Error("Parti tahmini 1,50 USD sınırını aşıyor; daha az kart seçin.");
@@ -77,7 +108,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
   }
   return state;
  };
- const summary=()=>{const s=load();if(!s)return null;return {id:s.id,status:s.status,model:MODEL,estimate:s.estimate,spent:s.spent,reserve:s.reserve||0,jobs:s.jobs.map(({record,candidate,guidance,...j})=>j)};};
+ const summary=()=>{const s=load();if(!s)return null;return {id:s.id,status:s.status,bulkLanguages:s.bulkLanguages||null,remaining:s.remaining??null,model:MODEL,estimate:s.estimate,spent:s.spent,reserve:s.reserve||0,jobs:s.jobs.map(({record,candidate,guidance,...j})=>j)};};
  const getRaw=id=>{const matches=readRecipes().filter(r=>String(r.id)===id);return matches.length===1&&published(matches[0])?matches[0]:null;};
  const fail=(res,status,error)=>res.status(status).json({success:false,error});
  const run=async()=>{
@@ -151,6 +182,10 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
  }
  function makePlan(input={}){
   const pairs=input.pairs??null,q=readQA();
+  if(input.bulk===true){
+   if(pairs!==null||input.ids!==undefined)throw Error("Toplu üretim ile tekil seçim birleştirilemez.");
+   return planMissingCatalog(readRecipes(),input.languages,photo,q.glossary,allFailures());
+  }
   if(pairs!==null){
    const keys=new Set(allFailures().map(r=>pairKey(r.id,r.lang)));
    if(!validPairs(pairs)||pairs.some(p=>!keys.has(pairKey(p.id,p.lang))))throw Error("Arşivden geçerli hatalı kartları seçin.");
@@ -248,7 +283,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
   }catch(e){return fail(res,409,e.message)}
  });
  app.post("/admin/standard-generation/plan",requireAdmin,(req,res)=>{
-  try{const p=makePlan(req.body);return res.json({success:true,count:p.tasks.length,skipped:p.skipped,blocked:p.blocked,estimate:p.estimate,initialEstimate:p.initialEstimate,token:p.token,calls:p.calls,model:MODEL});}
+  try{const p=makePlan(req.body);return res.json({success:true,count:p.tasks.length,skipped:p.skipped,blocked:p.blocked,failedSkipped:p.failedSkipped,remaining:p.remaining,estimate:p.estimate,initialEstimate:p.initialEstimate,token:p.token,calls:p.calls,model:MODEL});}
   catch(e){return fail(res,409,e.message)}
  });
  app.post("/admin/standard-generation/start",requireAdmin,(req,res)=>{
@@ -258,7 +293,7 @@ export function mountStandardGeneration(app,{requireAdmin,file,readRecipes,write
    if(!p.tasks.length||p.token!==req.body?.token||req.body?.confirm!==true)return fail(res,409,"Seçim değişti; tekrar ön kontrol yapın.");
    if(p.calls&&!key())return fail(res,409,"Çeviri API anahtarı hazır değil.");
    archiveFailures(old);
-   state={id:randomUUID(),status:"running",estimate:p.estimate,spent:0,reserve:0,stop:false,jobs:p.tasks.map(t=>({...t,status:"queued"}))};
+   state={id:randomUUID(),status:"running",...(req.body?.bulk===true?{bulkLanguages:[...req.body.languages],remaining:p.remaining}:{}),estimate:p.estimate,spent:0,reserve:0,stop:false,jobs:p.tasks.map(t=>({...t,status:"queued"}))};
    working=true;try{save()}catch(e){working=false;state=null;throw e}setImmediate(run);
    return res.json({success:true,batch:summary()});
   }catch(e){return fail(res,409,e.message)}
