@@ -63,8 +63,9 @@ const NAMES = [
 // catalogued names that occur in the corresponding source line (inflections
 // are allowed in the Turkish source, but never erased from target prose).
 const DISH_NAMES = [
-  ["Cağ Kebabı",/cağ\s+keba(?:b[ıi]|p)/iu],
-  ["İzmir Köfte",/[İIıi]zmir\s+köfte(?:si)?/iu],
+  ["Cağ Kebabı",/cağ[\s-]+keba(?:b[ıi]|p)/iu],
+  ["Analı Kızlı",/anal[ıi][\s-]+k[ıi]zl[ıi]/iu],
+  ["İzmir Köfte",/[İIıi]zmir[\s-]+köfte(?:si)?/iu],
   ["Harput Köftesi",/harput\s+köfte(?:si)?/iu],
   ["Tandır Kebabı",/tand[ıi]r\s+keba(?:b[ıi]|p)/iu],
   ["Acem Pilavı",/acem\s+pilav[ıi]/iu],
@@ -89,10 +90,19 @@ const PRODUCT_NAMES = [
   ["kaşar",/kaşar/iu,["kaşar cheese","Kaşar-Käse","fromage kaşar","queso kaşar","queijo kaşar","сыр кашар","جبن كاشار","カシャルチーズ","卡沙尔奶酪"]],
   ["şerbet",/şerbet/iu,["syrup","Sirup","sirop","almíbar","calda","сироп","قطر","シロップ","糖浆"]],
 ].map(([name,source,values])=>({name,source,preferred:localized(values)}));
-const KNOWN_NAMES=[...NAMES,...DISH_NAMES,...PRODUCT_NAMES];
+// Established place names are protected as identities, never as whole
+// sentences. Only the exact name in the aligned source line can be retained.
+// Include Turkish province/region spellings with Turkish letters; plain
+// ASCII names do not cause the Turkish-character heuristic to reject them.
+const PLACE_NAMES=[
+  "Türkiye","İstanbul","İzmir","Elazığ","Kahramanmaraş","Afyonkarahisar","Ağrı","Adıyaman","Aydın","Balıkesir","Bilecik","Bingöl","Bitlis","Çanakkale","Çankırı","Çorum","Denizli","Diyarbakır","Düzce","Eskişehir","Gümüşhane","Hakkâri","Iğdır","İçel","Kırıkkale","Kırklareli","Kırşehir","Kütahya","Muğla","Muş","Nevşehir","Niğde","Şanlıurfa","Şırnak","Tekirdağ","Uşak","Karadeniz","Güneydoğu Anadolu","Doğu Anadolu","İç Anadolu"
+].map(name=>({name,place:true,source:new RegExp(name.replace(/[İIıi]/g,"[İIıi]").replace(/ /g,"\\s+"),"u"),preferred:Object.fromEntries(LANGUAGE_ORDER.slice(0,5).map(lang=>[lang,name]))}));
+PLACE_NAMES.find(r=>r.name==="Türkiye").preferred=localized(["Türkiye","Türkei","Turquie","Turquía","Turquia","Турция","تركيا","トルコ","土耳其"]);
+const PUL_BIBER={name:"pul biber",source:/pul\s+biber/iu,preferred:localized(["red pepper flakes","Pul Biber (Chiliflocken)","flocons de piment","copos de chile","flocos de pimenta","хлопья красного перца","رقائق الفلفل الأحمر","唐辛子フレーク","辣椒碎"]),retainLanguages:["de"]};
+const KNOWN_NAMES=[...NAMES,...DISH_NAMES,...PRODUCT_NAMES,...PLACE_NAMES,PUL_BIBER];
 // Boundaries respect Unicode letters; common attached Turkish inflections
 // are recognized in source only, not removed from untranslated target prose.
-const sourceNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.source.source+")(?:['’]?(?:lar|ler|ları|leri|larını|lerini|ların|lerin|lara|lere|larda|lerde|lardan|lerden|la|le|dan|den|tan|ten|da|de|ta|te|a|e|ı|i|u|ü|yı|yi|yu|yü|ın|in|un|ün|nı|ni|nu|nü|na|ne|nda|nde|ndan|nden|nın|nin|nun|nün|yla|yle))?(?![\\p{L}\\p{N}])","iu");
+const sourceNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.source.source+")(?:['’]?(?:lar|ler|ları|leri|larını|lerini|ların|lerin|lara|lere|larda|lerde|lardan|lerden|la|le|dan|den|tan|ten|da|de|ta|te|a|e|ı|i|u|ü|yı|yi|yu|yü|ın|in|un|ün|nı|ni|nu|nü|na|ne|nda|nde|ndan|nden|nın|nin|nun|nün|yla|yle))?(?![\\p{L}\\p{N}])",rule.place?"u":"iu");
 const retainedNamePattern = rule => new RegExp("(?<![\\p{L}\\p{N}])(?:"+rule.source.source+")(?![\\p{L}\\p{N}])","giu");
 
 export function culinaryGuidance(src,lang) {
@@ -166,12 +176,12 @@ function normalizeGermanKadayif(source,translated,lang) {
     ja:/[\u3040-\u30ff\u3400-\u9fff]/u,
     zh:/[\u3400-\u9fff]/u
   };
-  const turkishLeak = /(?:[ğıİş]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz)\b)/iu;
+  const turkishLeak = /(?:[ğıİş]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kekik|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz)\b)/iu;
   // Some protected product names are legitimately retained in translations.
   // Do not mistake their Turkish characters for an untranslated whole line.
-  const withoutProtectedCulinaryNames = (value,sourceLine="",title=false) => stripSourceCulinaryNames(value,sourceLine,title)
+  const withoutProtectedCulinaryNames = (value,sourceLine="",title=false) => stripSourceCulinaryNames(value,sourceLine,targetLang)
     .replace(/\(\s*Tel\s+Kadayıf\s*\)/giu, name => targetLang === "de" && /\bFadenteig\b/iu.test(String(value)) && sourceIngredients.some(item => /tel\s+kadayıf/iu.test(item)) ? "" : name);
-  const sourceTurkishMarker = /(?:[çğıöşü]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz|un)\b)/iu;
+  const sourceTurkishMarker = /(?:[çğıöşü]|\b(?:adet|yemek kaşığı|çay kaşığı|su bardağı|tatlı kaşığı|soğan|sarımsak|tereyağı|zeytinyağı|karabiber|kekik|kırmızı biber|pul biber|yumurta|patlıcan|domates|maydanoz|yoğurt|peynir|buğday|aşurelik|asma yaprağı|üzüm yaprağı|pirinç|mercimek|nohut|fasulye|kıyma|tavuk|karides|mantar|şeker|tuz|un)\b)/iu;
   const titleTurkishMarker = /(?:[ğıİş]|(?<![\p{L}])(?:çorba(?:sı)?|sütlü|güveç|köfte(?:si)?|kebap|pilav(?:ı)?|dolma(?:sı)?|yemek|yemeği|tatlı(?:sı)?|salata(?:sı)?|yoğurt|peynir|etli|sebzeli|tavuk|mercimek|sarımsak|tereyağı)(?![\p{L}]))/iu;
   const englishLeakByTarget = {
     de:/\b(?:flour|tablespoons?|teaspoons?|cups?|onions?|garlic|water|black pepper|red pepper|eggs?|sugar)\b/i,
@@ -205,7 +215,7 @@ function normalizeGermanKadayif(source,translated,lang) {
     const localizedTitle = String(localizedRecipe?.title || "").trim();
     const sourceTitle = String(source.adminTitleTr || source.title || "").trim();
     if (!localizedTitle) issues.push("localized title is empty");
-    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && (["de","fr","es","pt"].includes(targetLang)?titleTurkishMarker:sourceTurkishMarker).test(stripSourceCulinaryNames(sourceTitle,sourceTitle,true))) issues.push("title was not translated");
+    if (sourceTitle && normalized(localizedTitle) === normalized(sourceTitle) && (["de","fr","es","pt"].includes(targetLang)?titleTurkishMarker:sourceTurkishMarker).test(stripSourceCulinaryNames(sourceTitle,sourceTitle,targetLang))) issues.push("title was not translated");
     const descriptiveTitle = sourceTitle ? localizedTitle.replace(sourceTitle, "").trim() : localizedTitle;
     const titleForLeakCheck = hasLetters(descriptiveTitle) ? descriptiveTitle : localizedTitle;
     if (turkishLeak.test(withoutProtectedCulinaryNames(titleForLeakCheck,sourceTitle,true))) issues.push("title contains Turkish text");
@@ -213,7 +223,7 @@ function normalizeGermanKadayif(source,translated,lang) {
     localizedIngredients.forEach((text, index) => {
       const sourceText = sourceIngredients[index] || "";
       if (!String(text).trim()) issues.push(`ingredient ${index + 1} is empty`);
-      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceText,sourceText))) issues.push(`ingredient ${index + 1} was not translated`);
+      if (sourceText && normalized(text) === normalized(sourceText) && hasLetters(sourceText) && sourceTurkishMarker.test(stripSourceCulinaryNames(sourceText,sourceText,targetLang))) issues.push(`ingredient ${index + 1} was not translated`);
       if (turkishLeak.test(withoutProtectedCulinaryNames(text,sourceText))) issues.push(`ingredient ${index + 1} contains Turkish text`);
       if (hasLetters(text) && targetScripts[targetLang] && !targetScripts[targetLang].test(String(text))) issues.push(`ingredient ${index + 1} is not in ${targetLang} script`);
       if (englishLeakByTarget[targetLang]?.test(String(text))) issues.push(`ingredient ${index + 1} contains English text`);
@@ -266,6 +276,10 @@ function normalizeGermanKadayif(source,translated,lang) {
           const beef={en:/\bbeef\b/gi,zh:/牛肉/gu,ja:/牛肉/gu,de:/\bRind(?:fleisch)?\b/gi,fr:/bœuf|boeuf/gi,es:/ternera/gi,pt:/bovina?|boi/gi,ru:/говядин\S*/giu,ar:/لحم\s+(?:ال)?بقر/u}[targetLang];
           if(beef)checked=checked.replace(beef,"");
         }
+        // Chivo is goat. Chinese 山羊肉 contains the substring 羊肉;
+        // recognize explicit goat evidence, not generic lamb or an unrelated species.
+        const goatEvidence=s=>/(?<![\p{L}])(?:keçi(?:nin)?|chivo|goat)(?![\p{L}])/iu.test(String(s||""));
+        if(targetLang==="zh"&&(goatEvidence(original)||(goatEvidence(sourceTitle)&&/(?<![\p{L}])et(?:i|ini|in|le|ler|leri)?(?![\p{L}])/iu.test(String(original||"")))))checked=checked.replace(/山羊肉/gu,"");
         if(targetLang==="ja"&&/\brom\b/iu.test(String(original||"")))checked=checked.replace(/ラム(?!肉)(?:酒|エッセンス|フレーバー)?/gu,"");
         const matched=checked.match(inventedMeat[targetLang] || /(?!) /);
         if(matched){
@@ -366,7 +380,7 @@ function cornFlourRule(source,lang) {
     en:/\b(?:corn[ -]?meal|corn[ -]?flour|maize[ -]+(?:meal|flour))\b/iu,
     de:/mais(?:mehl|grieß|griess)/iu,
     fr:/(?:farine|semoule)\s+de\s+maïs/iu,
-    es:/harina\s+de\s+maíz/iu,
+    es:/harina\s+(?:(?:fina|gruesa|precocida|pre-cocida|integral|amarilla|blanca)\s+)*de\s+maíz/iu,
     pt:/farinha\s+de\s+milho|fubá/iu,
     ru:/кукурузн\S*\s+(?:мук\S*|круп\S*)/iu,
     ar:/دقيق\s+(?:ال)?ذرة|طحين\s+(?:ال)?ذرة/iu,
@@ -409,6 +423,7 @@ function stripKnownNonMeat(source,translated,sourceTitle,lang) {
   if(/ガラム[\s・]*マサラ/u.test(out))out=out.replace(/ガラム[\s・]*マサラ/gu,"");
   if(/clam|midye|istiridye|deniz\s+kabuğu|kum\s+midyesi/iu.test(aligned)||/clam\s+chowder/iu.test(sourceTitle))
     out=out.replace(/クラム(?:チャウダー)?/gu,"");
+  if(/mercanköşk|marjoram/iu.test(aligned))out=out.replace(/マジョラム/gu,"");
   if(/ekmek|galeta/iu.test(aligned))out=out.replace(/パン(?:の)?クラム/gu,"");
   if(/flam[m]?kuchen/iu.test(aligned)||/flam[m]?kuchen/iu.test(sourceTitle))
     out=out.replace(/フラムクーヘン/gu,"");
@@ -419,10 +434,10 @@ function stripKnownNonMeat(source,translated,sourceTitle,lang) {
 
 // Preserve names rather than interpreting their Turkish spelling as prose.
 // The exception is restricted to a name present in the aligned source field.
-function stripSourceCulinaryNames(value,sourceLine,title=false) {
+function stripSourceCulinaryNames(value,sourceLine,lang) {
   let out=String(value||"");const source=String(sourceLine||"");
   for(const rule of KNOWN_NAMES){
-    if(rule.name!=="nar ekşisi" && sourceNamePattern(rule).test(source))out=out.replace(retainedNamePattern(rule),"");
+    if(rule.name!=="nar ekşisi" && (!rule.retainLanguages||rule.retainLanguages.includes(lang)) && sourceNamePattern(rule).test(source))out=out.replace(retainedNamePattern(rule),"");
   }
   return out;
 }

@@ -13,16 +13,16 @@ test("plan skips active cards and excludes hidden/missing recipes, TR no API",()
 });
 function setup({reject=false,qaFail=false,alwaysFail=false,failEnglish=false,rejectCorrection=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"nk-standard-generation-")),file=path.join(dir,"jobs.json");
- let recipes=[raw()],paid=0,writes=0;const requests=[];
+ let recipes=[raw()],paid=0,writes=0,allowBad=false;const requests=[];
  const auth=()=>{},routes=new Map(),app={get:(p,...f)=>routes.set("get"+p,f),post:(p,...f)=>routes.set("post"+p,f)};
- const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"?["title contains Turkish text"]:[]};
+ const opts={readRecipes:()=>recipes,writeRecipes:r=>{recipes=r;writes++},mapRecipe:r=>r,resolvePhoto:r=>r.image,resolveFlag:()=>({flag:"",label:"Country"}),assetBase:"https://api.niliskitchen.com",validate:(_src,v)=>v.title==="BAD"&&!allowBad?["title contains Turkish text"]:[]};
  mountStandardGeneration(app,{...opts,requireAdmin:auth,file,key:()=>"fake",request:async(payload)=>{requests.push(payload);paid++;if(reject||(rejectCorrection&&payload.messages[1].content.includes("qaFeedback")))throw Error("timeout");return {usage:{prompt_tokens:100,completion_tokens:100},finish:"stop",content:JSON.stringify({title:(alwaysFail||(qaFail&&paid===1)||(failEnglish&&payload.messages[0].content.includes("to English.")))?"BAD":"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"Country",category:"Category",region:""})}}});
  mountStandardCardRoutes(app,{...opts,localize:()=>{throw Error("Must not translate on view")},recipeSteps:r=>r.steps,provider:()=>"openai"});
  const call=async(method,p,body={},params={},query={})=>{const h=routes.get(method+p);if(p.startsWith("/admin/standard-generation"))assert.equal(h[0],auth);
  const res={code:200,set(){return this},status(n){this.code=n;return this},json(data){this.data=data;return this}};await h.at(-1)({body,params,query},res);return res};
  const status=()=>call("get","/admin/standard-generation/status");
  const wait=async()=>{for(let n=0;n<100;n++){const r=await status();if(r.data.batch?.status!=="running")return r.data.batch;await new Promise(r=>setTimeout(r,5))}throw Error("wait timeout")};
- return {call,status,wait,recipes:()=>recipes,paid:()=>paid,writes:()=>writes,requests,cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
+ return {call,status,wait,allowBad:()=>{allowBad=true},recipes:()=>recipes,paid:()=>paid,writes:()=>writes,requests,cleanup:()=>fs.rmSync(dir,{recursive:true,force:true})};
 }
 test("explicit budget confirmation, batch persisted, draft preview and manual publication, no later provider call",async()=>{
  const t=setup();try{
@@ -321,4 +321,85 @@ test("English or Chinese roast beef is explicit evidence only in matching source
   assert.match(translationIssues({...src,ingredients:["100 g et"]},v,lang).join(),/invents a meat type/);
   assert.match(translationIssues(src,{...v,steps:[bad]},lang).join(),/invents a meat type.*step 1/);
  }
+});
+
+test("actual regional source lines accept geography, not surrounding Turkish or invented city",async()=>{
+ const {translationIssues,culinaryGuidance}=await import("./card-localization-validation.mjs");
+ const rows=[
+  ["İzmir Köfte","İzmir","patates ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / İzmir mutfağına özgü lezzet tabanını oluşturun.","Cook the potatoes and aromatics carefully over medium heat to create a flavor base characteristic of Turkish / İzmir cuisine.","en"],
+  ["İzmir Köfte","İzmir","patates ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / İzmir mutfağına özgü lezzet tabanını oluşturun.","Garen Sie Kartoffeln und Aromaten bei mittlerer Hitze kontrolliert, um die für die Küche der Türkei / İzmir typische Geschmacksgrundlage zu schaffen.","de"],
+  ["İzmir Köfte","İzmir","patates ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / İzmir mutfağına özgü lezzet tabanını oluşturun.","Cocina las patatas y los aromáticos a fuego medio y de manera controlada para crear la base de sabor característica de la cocina de Turquía / İzmir.","es"],
+  ["İzmir Köfte","İzmir","patates ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / İzmir mutfağına özgü lezzet tabanını oluşturun.","Cozinhe as batatas e os aromáticos em fogo médio, controlando o cozimento, para criar a base de sabor característica da culinária da Turquia / İzmir.","pt"],
+  ["Harput Köftesi","Elazığ","kıyma ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / Elazığ mutfağına özgü lezzet tabanını oluşturun.","Hackfleisch und Aromaten bei mittlerer Hitze kontrolliert garen und so die für die Küche von Türkiye / Elazığ typische Geschmacksgrundlage schaffen.","de"],
+  ["Harput Köftesi","Elazığ","kıyma ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / Elazığ mutfağına özgü lezzet tabanını oluşturun.","Cocina la carne picada y los aromáticos a fuego medio y de forma controlada para crear la base de sabor propia de la cocina de Türkiye / Elazığ.","es"],
+  ["Acem Pilavı","Kahramanmaraş","kuzu eti ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / Kahramanmaraş mutfağına özgü lezzet tabanını oluşturun.","Cook the lamb and aromatics carefully over medium heat to create the flavor base characteristic of the cuisine of Turkey / Kahramanmaraş.","en"],
+  ["Acem Pilavı","Kahramanmaraş","kuzu eti ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / Kahramanmaraş mutfağına özgü lezzet tabanını oluşturun.","Faites cuire la viande d’agneau et les aromates à feu moyen, de manière contrôlée, pour créer la base de saveur caractéristique de la cuisine de Türkiye / Kahramanmaraş.","fr"],
+  ["Acem Pilavı","Kahramanmaraş","kuzu eti ve aromatikleri orta ateşte kontrollü biçimde pişirerek Türkiye / Kahramanmaraş mutfağına özgü lezzet tabanını oluşturun.","Cozinhe a carne de cordeiro e os aromáticos em fogo médio, de forma controlada, para criar a base de sabores característica da culinária de Kahramanmaraş, na Turquia.","pt"]
+ ];
+ const flour={en:"flour",de:"Mehl",fr:"farine",es:"harina",pt:"farinha"};
+ for(const [title,place,original,translated,lang] of rows){
+  const src={title,ingredients:["100 g un"],steps:[original]};
+  const v={title,ingredients:["100 g "+flour[lang]],steps:[translated]};
+  assert.deepEqual(translationIssues(src,v,lang),[],title+" "+lang);
+  assert.ok(culinaryGuidance(src,lang).some(g=>g.source===place));
+  assert.match(translationIssues(src,{...v,steps:[translated+" Karıştırın."]},lang).join(),/step 1 contains Turkish text/);
+  assert.match(translationIssues({...src,steps:["Yemeği pişirin."]},v,lang).join(),/step 1 contains Turkish text/);
+ }
+ const title="İzmir Köfte",src={title,ingredients:["100 g un"],steps:["İzmir Köfte yemeğini dinlendirin."]};
+ assert.deepEqual(translationIssues(src,{title:"İzmir-Köfte",ingredients:["100 g Mehl"],steps:["Lassen Sie das İzmir-Köfte-Gericht ruhen."]},"de"),[]);
+});
+
+test("actual marjoram, Spanish fine corn flour, German Pul Biber, goat in Chinese and Russian dish name",async()=>{
+ const {translationIssues}=await import("./card-localization-validation.mjs");
+ for(const title of ["Żurek","Bramboráky"]){
+  const src={title,ingredients:["1 tatlı kaşığı mercanköşk"],steps:["Karıştır."]},v={title:"料理",ingredients:["マジョラム 小さじ1"],steps:["混ぜる。"]};
+  assert.deepEqual(translationIssues(src,v,"ja"),[],title);
+  assert.match(translationIssues(src,{...v,ingredients:["マジョラム 小さじ1、ラム肉"]},"ja").join(),/invents a meat type/);
+  assert.match(translationIssues({...src,ingredients:["1 tatlı kaşığı kekik"]},v,"ja").join(),/invents a meat type/);
+ }
+ const maize={title:"Sopa Paraguaya",ingredients:["300 g ince mısır unu"],steps:["Karıştır."]};
+ const es={title:"Sopa Paraguaya",ingredients:["300 g de harina fina de maíz"],steps:["Mezcle."]};
+ assert.deepEqual(translationIssues(maize,es,"es"),[]);
+ assert.match(translationIssues(maize,{...es,ingredients:["300 g de harina fina de trigo"]},"es").join(),/mistranslates corn flour/);
+ const spice={title:"Belen Tava",ingredients:["Pul biber, kekik, tuz, karabiber"],steps:["Karıştır."]};
+ const de={title:"Belen Tava",ingredients:["Pul Biber, Thymian, Salz, schwarzer Pfeffer"],steps:["Mischen."]};
+ assert.deepEqual(translationIssues(spice,de,"de"),[]);
+ assert.match(translationIssues(spice,{...de,ingredients:["Pul Biber, kekik, Salz, schwarzer Pfeffer"]},"de").join(),/contains Turkish text/);
+ assert.match(translationIssues({...spice,ingredients:["kekik, tuz, karabiber"]},de,"de").join(),/contains Turkish text/);
+ const goat={title:"Chivo Guisado",ingredients:["500 g keçi eti"],steps:["Eti pişirin."]};
+ const zh={title:"多米尼加炖山羊肉",ingredients:["500克山羊肉"],steps:["煮山羊肉。"]};
+ assert.deepEqual(translationIssues(goat,zh,"zh"),[]);
+ assert.match(translationIssues(goat,{...zh,ingredients:["500克猪肉"]},"zh").join(),/invents a meat type/);
+ assert.match(translationIssues({...goat,title:"Et",ingredients:["500 g et"]},zh,"zh").join(),/invents a meat type/);
+ const ru={title:"Analı Kızlı",ingredients:["100 g un"],steps:["Karıştır."]};
+ assert.deepEqual(translationIssues(ru,{title:"Analı Kızlı — турецкое блюдо",ingredients:["100 г муки"],steps:["Смешайте."]},"ru"),[]);
+ assert.match(translationIssues(ru,{title:"Analı Kızlı",ingredients:["100 г муки"],steps:["Смешайте."]},"ru").join(),/title is not in ru script/);
+});
+
+test("read-only stored failure audit checks real candidates, skips published and changed recipes",async()=>{
+ const {auditStoredFailures}=await import("./card-qa-recheck.mjs");
+ const {semanticRevision}=await import("./standard-recipe-card.mjs");
+ const r={...raw(),standardCardLanguages:{}},rev=semanticRevision(r),candidate={title:"Test English",ingredients:["100 g flour"],steps:["Mix."],country:"",category:"",region:""};
+ const good={id:r.id,lang:"en",revision:rev,candidate},bad={...good,lang:"de",candidate:{...candidate,ingredients:["100 g flour"]}},changed={...good,lang:"fr",revision:"stale"},missing={...good,lang:"es",candidate:null};
+ const ready={...good,lang:"pt",status:"ready"};
+ const archive={failures:[{...good,candidate:{...candidate,ingredients:["100 g bad"]}},bad,changed,missing,ready]};
+ const before=JSON.stringify([r,archive]);
+ const report=auditStoredFailures([r],archive,{jobs:[{...good,status:"failed"},ready]});
+ assert.equal(report.pass,1);assert.equal(report.fail,1);assert.equal(report.changed,1);assert.equal(report.noCandidate,1);assert.equal(report.skipped,1);
+ assert.equal(JSON.stringify([r,archive]),before);
+});
+
+test("explicit archived retry reuses candidate passed by updated validator without API charges or approval",async()=>{
+ const t=setup({alwaysFail:true});try{
+  const b={ids:["recipe"],languages:["en"]},p=(await t.call("post","/admin/standard-generation/plan",b)).data;
+  await t.call("post","/admin/standard-generation/start",{...b,token:p.token,confirm:true});
+  const bad=await t.wait();assert.equal(bad.jobs[0].status,"failed");assert.equal(t.paid(),2);
+  t.allowBad();
+  const pair={pairs:[{id:"recipe",lang:"en"}]};
+  const plan=(await t.call("post","/admin/standard-generation/plan",pair)).data;
+  assert.equal(plan.count,1);assert.equal(plan.calls,0);assert.equal(plan.estimate,0);
+  const start=await t.call("post","/admin/standard-generation/start",{...pair,token:plan.token,confirm:true});assert.equal(start.code,200);
+  const ready=await t.wait();assert.equal(ready.jobs[0].status,"ready");assert.equal(ready.jobs[0].reuseCandidate,true);
+  assert.equal(t.paid(),2);assert.equal(t.writes(),0);
+ }finally{t.cleanup()}
 });
