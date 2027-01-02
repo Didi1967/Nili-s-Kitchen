@@ -108,3 +108,5 @@ main{width:min(1420px,calc(100% - 28px));margin:0 auto 0 286px;padding-left:14px
 .personal-dedication-leaf{display:flex!important;flex-direction:column;justify-content:center;align-items:center;gap:16px;padding:25px!important}
 .personal-dedication-leaf .handwritten-dedication{background:none!important;border:0!important;box-shadow:none!important}
 .one-page-builder .personal-dedication-leaf .handwritten-dedication{color:#355443;background:#fff;transform:none;font:600 clamp(19px,3vw,34px) Caveat,Kalam,cursive}
+
+#orderConfirmation{margin-top:18px;text-align:left;padding:16px;border:1px solid #eadcc7;border-radius:14px;background:#fff}#orderRecipeList{max-height:220px;overflow:auto;padding-inline-start:28px}#orderConfirmation[hidden],#orderForm[hidden]{display:none!important}#orderForm input[type=checkbox]{width:auto}

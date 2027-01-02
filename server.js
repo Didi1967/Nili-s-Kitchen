@@ -30,6 +30,7 @@ import crypto from "crypto";
 import sharp from "sharp";
 import { spawn } from "node:child_process";
 import { registerEbookSelectionRoutes, searchTitleScore } from "./ebook-selection.mjs";
+import {createEbookOrderStore,registerEbookOrderRoutes} from "./ebook-orders.mjs";
 
 dotenv.config();
 
@@ -53,7 +54,7 @@ app.get("/admin.html", (req, res) => {
 });
 
 // Admin can be opened on the API origin as well as the website origin.
-for(const file of ["premium-card.html","premium-card-page.js","premium-card.js","premium-card.css","logo-transparent.png"]){
+for(const file of ["premium-card.html","premium-card-page.js","premium-card.js","premium-card.css","ebook-orders-admin.html","ebook-orders-admin.js","logo-transparent.png"]){
   app.get("/"+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
 }
 
@@ -378,7 +379,7 @@ app.use("/creator-auth", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 20
 app.use(["/contact-message", "/send-error-alert"], createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 8, message: "Too many messages" }));
 app.use(["/analyze", "/creator/parse-recipe"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 30, message: "Too many image analysis requests" }));
 app.use("/upload-creator-media-chunk", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 150, message: "Too many upload requests" }));
-app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/public-standard-card", "/discover-recipes", "/ebook-selection", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
+app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/public-standard-card", "/discover-recipes", "/ebook-selection", "/ebook-orders", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
 
  
 
@@ -444,6 +445,8 @@ if (servesLocalWebsite) {
     "creator.html",
     "ebook-builder.html",
     "premium-card.html",
+    "ebook-orders-admin.html",
+    "ebook-orders-admin.js",
     "premium-card.js",
     "premium-card-page.js",
     "premium-card.css",
@@ -3420,6 +3423,27 @@ registerEbookSelectionRoutes({post:(route,handler)=>{
 }},{
   getPool:params=>ebookCataloguePool({...params,storedOnly:true}),
   loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang,{storedOnly:true,premium:true})
+});
+
+// Order production is fail-closed until the selected payment provider and
+// verified PDF/email adapters are configured. No payment or mail is simulated.
+const ebookOrders=createEbookOrderStore({directory:storagePath("ai-private","ebook-orders")});
+registerEbookOrderRoutes(app,{
+ store:ebookOrders,requireAdmin,
+ getPool:()=>ebookCataloguePool({storedOnly:true}),
+ sampleStatus:async()=>{
+  const approved=readApprovedRecipes().filter(r=>r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted);
+  let available=0;const seen=new Set();
+  for(const raw of approved){
+   if(!standardActive(raw,"en")||!localDiscoveryMediaPath(discoveryMediaUrls(raw)[0]))continue;
+   try{
+    const t=checkedPilotTranslation(raw,"en",raw.standardCardLanguages.en,nkTranslationIssues);
+    const key=t.title.trim().toLowerCase();
+    if(!seen.has(key)){seen.add(key);available++;}
+   }catch{}
+  }
+  return {available,required:50,ready:available>=50,language:"en",sampleAvailable:false};
+ }
 });
 
 app.post("/discover-recipes", async (req,res) => {

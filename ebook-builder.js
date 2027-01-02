@@ -10,6 +10,7 @@ const size=()=>$("bookSize").value;
 const targetSize=()=>size()==="full"?Infinity:Number(size());
 const mode=()=>document.querySelector('input[name="selectionMode"]:checked').value;
 const selectedRecipes=new Map();
+let confirmedSelection=null,checkoutEnabled=false;
 let visibleRecipes=[],currentOffset=0,hasMore=false,availableCount=null,revision=0,searchRevision=0,selectedPage=0,busy=false,autoReady=false;
 const PAGE_SIZE=30,TRAY_SIZE=12;
 let favorites=[];
@@ -59,7 +60,8 @@ async function autoSelect(pinned=false){
  const next=data.recipes||[];if(size()!=="full"&&next.length!==targetSize())throw new Error("Yeterli tarif bulunamadı.");
  selectedRecipes.clear();next.forEach(r=>selectedRecipes.set(idOf(r),r));autoReady=true;updateBookSummary();renderRecipes();return next;
 }
-function changeSelection({keep=false}={}){autoReady=false;if(!keep)selectedRecipes.clear();else if(targetSize()!==Infinity&&selectedRecipes.size>targetSize())for(const id of [...selectedRecipes.keys()].slice(targetSize()))selectedRecipes.delete(id);renderRecipes();refreshCount();if(mode()==="manual"&&size()!=="full")searchRecipes(true);}
+function invalidateConfirmation(){confirmedSelection=null;$("orderConfirmation").hidden=true;$("confirmOrder").checked=false;}
+function changeSelection({keep=false}={}){invalidateConfirmation();autoReady=false;if(!keep)selectedRecipes.clear();else if(targetSize()!==Infinity&&selectedRecipes.size>targetSize())for(const id of [...selectedRecipes.keys()].slice(targetSize()))selectedRecipes.delete(id);renderRecipes();refreshCount();if(mode()==="manual"&&size()!=="full")searchRecipes(true);}
 $("sizeChoices").addEventListener("click",e=>{const b=e.target.closest("[data-size]");if(!b||busy||b.disabled)return;$("bookSize").value=b.dataset.size;changeSelection({keep:mode()==="manual"});});
 $("selectionModes").addEventListener("change",()=>changeSelection({keep:mode()==="manual"}));
 for(const id of ["autoCuisine","autoCategory"])$(id).addEventListener("change",()=>changeSelection());
@@ -68,13 +70,13 @@ $("editSelection").addEventListener("click",()=>{document.querySelector('[name="
 $("recipeSearchForm").addEventListener("submit",e=>{e.preventDefault();searchRecipes(true);});
 for(const id of ["recipeCuisine","recipeCategory"])$(id).addEventListener("change",()=>searchRecipes(true));
 $("loadMore").addEventListener("click",()=>searchRecipes(false));
-$("recipeResults").addEventListener("change",e=>{const card=e.target.closest("[data-id]");if(!card||busy)return;const r=visibleRecipes.find(r=>idOf(r)===card.dataset.id);if(e.target.checked&&selectedRecipes.size<targetSize()&&r)selectedRecipes.set(card.dataset.id,r);else if(!e.target.checked)selectedRecipes.delete(card.dataset.id);renderRecipes();updateBookSummary();});
-$("selectVisible").addEventListener("click",()=>{if(busy)return;for(const r of visibleRecipes){if(selectedRecipes.size>=targetSize())break;selectedRecipes.set(idOf(r),r);}renderRecipes();updateBookSummary();});
-$("clearSelection").addEventListener("click",()=>{if(busy)return;selectedRecipes.clear();renderRecipes();updateBookSummary();});
-$("selectedRecipeList").addEventListener("click",e=>{const b=e.target.closest("[data-remove-recipe]");if(b&&!busy){selectedRecipes.delete(b.dataset.removeRecipe);renderRecipes();updateBookSummary();}});
+$("recipeResults").addEventListener("change",e=>{const card=e.target.closest("[data-id]");if(!card||busy)return;invalidateConfirmation();const r=visibleRecipes.find(r=>idOf(r)===card.dataset.id);if(e.target.checked&&selectedRecipes.size<targetSize()&&r)selectedRecipes.set(card.dataset.id,r);else if(!e.target.checked)selectedRecipes.delete(card.dataset.id);renderRecipes();updateBookSummary();});
+$("selectVisible").addEventListener("click",()=>{if(busy)return;invalidateConfirmation();for(const r of visibleRecipes){if(selectedRecipes.size>=targetSize())break;selectedRecipes.set(idOf(r),r);}renderRecipes();updateBookSummary();});
+$("clearSelection").addEventListener("click",()=>{if(busy)return;invalidateConfirmation();selectedRecipes.clear();renderRecipes();updateBookSummary();});
+$("selectedRecipeList").addEventListener("click",e=>{const b=e.target.closest("[data-remove-recipe]");if(b&&!busy){invalidateConfirmation();selectedRecipes.delete(b.dataset.removeRecipe);renderRecipes();updateBookSummary();}});
 $("selectedQuery").addEventListener("input",()=>{selectedPage=0;renderSelectedRecipes();});$("selectedPrev").addEventListener("click",()=>{selectedPage--;renderSelectedRecipes();});$("selectedNext").addEventListener("click",()=>{selectedPage++;renderSelectedRecipes();});
-$("fillRemaining").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();try{await autoSelect(true);setDraftStatus("Seçim tamamlandı.","success");}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
-for(const id of ["bookTitle","recipientName","bookMessage"])$(id).addEventListener("input",updateBookSummary);
+$("fillRemaining").addEventListener("click",async()=>{if(busy)return;invalidateConfirmation();busy=true;updateBookSummary();try{await autoSelect(true);setDraftStatus("Seçim tamamlandı.","success");}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
+for(const id of ["bookTitle","recipientName","bookMessage"])$(id).addEventListener("input",()=>{invalidateConfirmation();updateBookSummary();});
 $("bookLanguage").addEventListener("change",()=>changeSelection({keep:mode()==="manual"}));
 let flipbookPages=[];
 let flipbookIndex=0;
@@ -371,8 +373,35 @@ function openBook(chosen,example=false){
  const cover={type:"cover",title:$("bookTitle").value.trim()||"Benim Tarif Kitabım",image:mediaUrl(recipeImage(chosen[0])),recipeCount:chosen.length,dedication:dedication()||(example?"Emine’ye sevgilerle":"")};
  flipbookPages=createBookPages(chosen,cover);flipbookIndex=0;renderFlipbook();$("draftModal").hidden=false;setDraftStatus("Kitap önizlemesi açıldı.","success");
 }
-$("productPreviewButton").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();try{const data=await post("/ebook-selection/search",{lang:$("bookLanguage").value,limit:10});if(!data.recipes?.length)throw new Error("Örnek tarif bulunamadı.");openBook(data.recipes,true);}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
-$("draftButton").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();setDraftStatus("Kitap hazırlanıyor…");try{const manual=mode()==="manual"&&size()!=="full";const chosen=manual?[...selectedRecipes.values()]:await autoSelect();if(!chosen.length||(!manual&&size()!=="full"&&chosen.length!==targetSize())||(manual&&chosen.length!==targetSize()))throw new Error("Tarif seçimini tamamla.");openBook(chosen);}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
+async function orderConfig(){
+ try{const r=await fetch(API_BASE+"/ebook-orders/config",{cache:"no-store"});if(!r.ok)return;const config=await r.json();checkoutEnabled=config.checkoutEnabled===true;
+ if(config.sampleAvailable===true&&typeof config.sampleUrl==="string"){const url=new URL(config.sampleUrl,API_BASE);if(url.protocol==="https:"&&url.hostname==="api.niliskitchen.com"){const b=$("productPreviewButton");b.disabled=false;b.textContent="50 tariflik İngilizce numuneyi incele";b.onclick=()=>window.open(url.href,"_blank","noopener");}}}catch{}
+}
+orderConfig();
+$("draftButton").addEventListener("click",async()=>{
+ if(busy)return;busy=true;updateBookSummary();invalidateConfirmation();setDraftStatus("Tarif seçimi kontrol ediliyor…");
+ try{
+  const manual=mode()==="manual"&&size()!=="full",chosen=manual?[...selectedRecipes.values()]:await autoSelect();
+  if(!chosen.length||(size()!=="full"&&chosen.length!==targetSize()))throw new Error("Tarif seçimini tamamla.");
+  confirmedSelection={size:size(),lang:$("bookLanguage").value,title:$("bookTitle").value.trim(),recipient:$("recipientName").value.trim(),message:$("bookMessage").value.trim(),recipeIds:chosen.map(idOf)};
+  $("orderSelectionCount").textContent=chosen.length+" tarif · "+$("bookLanguage").selectedOptions[0].textContent+" · "+confirmedSelection.title;
+  $("orderRecipeList").replaceChildren(...chosen.map(r=>{const li=document.createElement("li");li.textContent=r.title||"";return li;}));
+  $("orderConfirmation").hidden=false;$("orderForm").hidden=!checkoutEnabled;$("orderAvailability").textContent=checkoutEnabled?"Bilgilerini girip ödeme aşamasına geç.":"Seçimin hazır. Ödeme sistemi henüz açılmadı; sipariş alınmadı.";
+  setDraftStatus("Tarif seçimin onaylandı.","success");
+ }catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}
+});
+$("orderForm").addEventListener("submit",async event=>{
+ event.preventDefault();if(!checkoutEnabled||!confirmedSelection||busy)return;
+ try{
+  // Guard against stale selections and duplicate clicks.
+  busy=true;$("orderSubmit").disabled=true;
+  const data=await post("/ebook-orders",{...confirmedSelection,name:$("customerName").value,email:$("customerEmail").value,confirmed:$("confirmOrder").checked});
+  if(!data.checkoutUrl)throw new Error("Ödeme bağlantısı oluşturulamadı.");
+  const target=new URL(data.checkoutUrl);if(target.protocol!=="https:"||target.username||target.password)throw new Error("Geçersiz ödeme bağlantısı.");
+  location.assign(target.href);
+ }catch(e){$("orderAvailability").textContent=e.message;}
+ finally{busy=false;$("orderSubmit").disabled=false;updateBookSummary();}
+});
 $("previousPage").addEventListener("click",()=>{if(flipbookIndex>0){flipbookIndex--;renderFlipbook("previous");}});
 $("nextPage").addEventListener("click",()=>{if(flipbookIndex<flipbookPages.length-1){flipbookIndex++;renderFlipbook("next");}});
 $("flipbookPage").addEventListener("click",event=>{
