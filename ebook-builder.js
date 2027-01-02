@@ -395,7 +395,7 @@ async function loadSampleBook(){
   if(m.version!==2||m.language!=="en"||m.recipeCount!==50||m.pageCount!==62||!Array.isArray(m.pages)||m.pages.length!==m.pageCount||!m.pages.every((p,i)=>p==="page-"+String(i+1).padStart(3,"0")+".webp"))return;
   const pages=m.pages.map(p=>({type:"sample",image:"/ebook-sample/"+p}));
   b.disabled=false;b.textContent="50 tariflik İngilizce numuneyi incele";
-  b.onclick=()=>{flipbookPages=pages;flipbookIndex=0;renderFlipbook();$("draftModal").hidden=false;$("closeDraft").focus();};
+  b.onclick=()=>location.assign("/ebook-sample/index.html");
  }catch{}
 }
 loadSampleBook();
