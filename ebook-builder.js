@@ -75,7 +75,7 @@ $("selectedRecipeList").addEventListener("click",e=>{const b=e.target.closest("[
 $("selectedQuery").addEventListener("input",()=>{selectedPage=0;renderSelectedRecipes();});$("selectedPrev").addEventListener("click",()=>{selectedPage--;renderSelectedRecipes();});$("selectedNext").addEventListener("click",()=>{selectedPage++;renderSelectedRecipes();});
 $("fillRemaining").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();try{await autoSelect(true);setDraftStatus("Seçim tamamlandı.","success");}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
 for(const id of ["bookTitle","recipientName","bookMessage"])$(id).addEventListener("input",updateBookSummary);
-$("bookLanguage").addEventListener("change",()=>changeSelection({keep:mode()==="manual"}));
+$("bookLanguage").addEventListener("change",()=>{ $("premiumCardLink").href="/premium-card.html?lang="+encodeURIComponent($("bookLanguage").value);changeSelection({keep:mode()==="manual"});});
 let flipbookPages=[];
 let flipbookIndex=0;
 
@@ -200,53 +200,7 @@ function bookTitleParts(recipe){
 }
 
 function renderRecipeSpread(page){
-  const recipe=page.recipe;
-  const lang=page.lang || $("bookLanguage").value;
-  const labels=bookLabels(lang);
-  const ingredients=recipeIngredients(recipe);
-  const steps=recipeSteps(recipe);
-  const dense=ingredients.length+steps.length>20 ? " is-dense" : "";
-  const sparse=ingredients.length<=8 ? " is-sparse" : "";
-  const titleParts=bookTitleParts(recipe);
-  const facts=[
-    ["servings",labels.servings,firstRecipeValue(recipe,["servings","servingText"])],
-    ["prep",labels.prep,firstRecipeValue(recipe,["prepTimeText","prepTime"])],
-    ["cook",labels.cook,firstRecipeValue(recipe,["cookTimeText","cookTime"])],
-    ["total",labels.total,firstRecipeValue(recipe,["totalTime","readyInMinutes"])],
-    ["difficulty",labels.difficulty,firstRecipeValue(recipe,["difficulty"])]
-  ].filter(item=>item[2]);
-  const notes=[
-    ["Püf noktası",firstRecipeValue(recipe,["tip","tips","editorTip"])],
-    ["Servis önerisi",firstRecipeValue(recipe,["servingSuggestion","servingNotes"])],
-    ["Saklama",firstRecipeValue(recipe,["storage","storageInstructions"])],
-    ["Alternatifler",firstRecipeValue(recipe,["alternatives","substitutions"])],
-    ["Kültür ve hikâye",firstRecipeValue(recipe,["culturalNote","cultureStory","ebookIntro","description","seoDescription"])],
-    ["Alerjenler",firstRecipeValue(recipe,["allergens"])]
-  ].filter(item=>item[1]);
-  const noteMap=Object.fromEntries(notes);
-  const intro=compactBookText(firstRecipeValue(recipe,["localizedSubtitle","description","seoDescription"],""),105);
-  return `<article class="recipe-spread${dense}${sparse}" lang="${escapeHtml(lang)}" dir="ltr">
-    <section class="book-leaf recipe-left-page">
-      <div class="corner-flourish corner-flourish-left">❧</div>
-      <aside class="personal-note">${escapeHtml($("recipientName").value.trim() || "Nili")} ♡</aside>
-      <aside class="heritage-note">${escapeHtml(recipe.country || recipe.cuisine || "Nili's Kitchen")}<br>${escapeHtml(recipe.category || labels.special)}</aside>
-      <header><span>NILI'S KITCHEN</span><h2>${escapeHtml(titleParts.title)}</h2><em>${escapeHtml(titleParts.subtitle)}</em></header>
-      <aside class="photo-side-note">${escapeHtml(intro)}</aside>
-      <div class="spread-food-photo"><img src="${escapeHtml(mediaUrl(recipeImage(recipe)))}" alt="${escapeHtml(recipe.title || "Tarif")}" onerror="this.src='/logo.jpeg'"></div>
-      <div class="spread-facts">${facts.map(([key,label,value])=>`<span><i>${factIcon(key)}</i><small>${escapeHtml(label)}</small><b>${escapeHtml(factValue(key,value,lang))}</b></span>`).join("")}</div>
-      <h3>${escapeHtml(labels.ingredients)} ♡</h3><ul class="spread-ingredients">${ingredients.map(item=>`<li><i>${ingredientIcon(item)}</i><span>${escapeHtml(item)}</span></li>`).join("")}</ul>
-      <footer><span>${page.pageNumber || ""}</span><b>${escapeHtml(labels.fresh)} ♡</b></footer>
-    </section>
-    <section class="book-leaf recipe-right-page">
-      <div class="corner-flourish corner-flourish-right">❧</div>
-      <header><h2>${escapeHtml(labels.method)} ♡</h2></header>
-      <ol class="spread-steps">${steps.map(item=>`<li><b></b><i>${stepIcon(item)}</i><span>${escapeHtml(item)}</span></li>`).join("")}</ol>
-      <aside class="love-note">♡ ${escapeHtml(labels.love)} ♡</aside>
-      <div class="spread-notes">${[[labels.tip,noteMap["Püf noktası"]],[labels.serving,noteMap["Servis önerisi"]],[labels.storage,noteMap["Saklama"]],[labels.culture,noteMap["Kültür ve hikâye"] || noteMap["Alternatifler"]]].filter(item=>item[1]).map(([label,value],index)=>`<section class="note-${index+1}"><h4>${escapeHtml(label)} ♡</h4><p>${escapeHtml(compactBookText(value,index===3 ? 175 : 145))}</p></section>`).join("")}</div>
-      <img class="spread-nili" src="/recipe-posters/nili-character-cheek-hand-alpha-v2.png" alt="Nili">
-      <footer><b>${escapeHtml(labels.share)} ♡</b><span>${(page.pageNumber || 0)+1 || ""}</span></footer>
-    </section>
-  </article>`;
+  return NiliPremiumCard.render(page.recipe,{lang:page.lang,base:API_BASE+"/",pageNumber:page.pageNumber});
 }
 
 function createBookPages(chosen, cover){
@@ -269,7 +223,7 @@ function createBookPages(chosen, cover){
     title:recipe.title,
     recipe,
     lang,copy,
-    pageNumber:firstRecipePage+(index*2)
+    pageNumber:firstRecipePage+index
   }));
   const pages=[cover,{
     type:"intro",
@@ -279,7 +233,7 @@ function createBookPages(chosen, cover){
     coverImage:cover.image,
     lang,copy
   },...contentsPages.map(page=>({...page,lang,copy})),...recipePages,
-  {type:"colophon",lang,copy,recipient:$("recipientName").value.trim(),pageNumber:firstRecipePage+(recipePages.length*2)},
+  {type:"colophon",lang,copy,recipient:$("recipientName").value.trim(),pageNumber:firstRecipePage+recipePages.length},
   {type:"backcover",lang,copy,recipeCount:recipePages.length}];
   const targets=new Map();
   pages.forEach((page,index)=>{ if(page.recipeId) targets.set(page.recipeId,index); });
@@ -334,7 +288,8 @@ function renderBackCover(page){
 function renderFlipbook(direction="next"){
   const page=flipbookPages[flipbookIndex];
   const holder=$("flipbookPage");
-  holder.className=`flipbook-page page-${page.type} turn-${direction}`;
+  holder.className=`flipbook-page page-${page.type}${page.type==="recipe"?" premium-recipe-page":""} turn-${direction}`;
+  holder.scrollTop=0;holder.scrollLeft=0;
   holder.innerHTML=page.type === "cover"
     ? `<article class="digital-cover nili-book-cover">
         <img class="approved-cover-concept" src="/recipe-posters/ebook-cover-portrait-concept-v1.png" alt="${escapeHtml(page.title)}">
@@ -376,7 +331,7 @@ $("draftButton").addEventListener("click",async()=>{if(busy)return;busy=true;upd
 $("previousPage").addEventListener("click",()=>{if(flipbookIndex>0){flipbookIndex--;renderFlipbook("previous");}});
 $("nextPage").addEventListener("click",()=>{if(flipbookIndex<flipbookPages.length-1){flipbookIndex++;renderFlipbook("next");}});
 $("flipbookPage").addEventListener("click",event=>{
-  if(event.target.closest("#retryBookDetail"))return;
+  if(event.target.closest("#retryBookDetail,.premium-card"))return;
   const jump=event.target.closest("[data-book-page]");
   if(jump){
     flipbookIndex=Number(jump.dataset.bookPage);
@@ -392,6 +347,7 @@ $("draftModal").addEventListener("click", event => { if(event.target === $("draf
 
 const initialLang=new URLSearchParams(location.search).get("lang")||(()=>{try{return localStorage.getItem("niliKitchenLangV2")}catch{return null}})();
 if([...$("bookLanguage").options].some(o=>o.value===initialLang))$("bookLanguage").value=initialLang;
+$("premiumCardLink").href="/premium-card.html?lang="+encodeURIComponent($("bookLanguage").value);
 updateBookSummary();
 loadOptions();
 refreshCount();
