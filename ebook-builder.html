@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Kalam:wght@400;700&family=Lilita+One&family=Lobster&family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/ebook-builder.css?v=8">
+  <link rel="stylesheet" href="/ebook-builder.css?v=10">
   <link rel="stylesheet" href="/ebook-interior-v2.css?v=15">
 </head>
 <body class="one-page-builder">
@@ -70,13 +70,25 @@
         <h2>Kitabını kişiselleştir</h2>
         <div class="choice-fields">
           <label>Kitap dili<select id="bookLanguage"><option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="es">Español</option><option value="pt">Português</option><option value="ru">Русский</option><option value="ar">العربية</option><option value="ja">日本語</option><option value="zh">中文</option></select></label>
-          <label>İthaf edilecek kişi<input id="recipientName" maxlength="40" placeholder="İsminiz (isteğe bağlı)"></label>
+          <label>İsme özel kitap (isteğe bağlı)<input id="recipientName" maxlength="100" placeholder="Ad ve soyad"></label>
           <label class="wide">Kitabın adı<input id="bookTitle" value="Benim Tarif Kitabım" maxlength="70"></label>
-          <label class="wide">İthaf mesajı (tam metin)<input id="bookMessage" maxlength="90" placeholder="Örn. Emine’ye sevgilerle"></label>
+          <label class="wide">Özel mesaj / ithaf (isteğe bağlı)<textarea id="bookMessage" maxlength="300" rows="3" placeholder="Örn. Emine’ye sevgilerle"></textarea></label>
         </div>
       </section>
       <div class="single-book-action">
-        <button id="draftButton" class="primary-book-button" type="button">Kitap önizlemesini oluştur</button>
+        <button id="draftButton" class="primary-book-button" type="button">Tarif seçimini onayla</button>
+        <section id="orderConfirmation" hidden aria-labelledby="orderConfirmationTitle">
+          <h2 id="orderConfirmationTitle">Sipariş özeti</h2>
+          <p id="orderSelectionCount"></p>
+          <details><summary>Seçtiğin tarifler</summary><ol id="orderRecipeList"></ol></details>
+          <p id="orderAvailability" role="status">Ödeme sistemi henüz açılmadı.</p>
+          <form id="orderForm" hidden class="choice-fields">
+            <label>Ad ve soyad<input id="customerName" autocomplete="name" maxlength="100" required></label>
+            <label>E-posta<input id="customerEmail" type="email" autocomplete="email" maxlength="254" required></label>
+            <label class="wide"><input id="confirmOrder" type="checkbox" required> Tarif listesi, dil ve kitap bilgilerimi onaylıyorum.</label>
+            <button id="orderSubmit" class="primary-book-button" type="submit">Ödeme aşamasına geç</button>
+          </form>
+        </section>
         <p id="draftStatus" class="draft-status" role="status" aria-live="polite"></p>
       </div>
     </section>
@@ -88,11 +100,11 @@
         <img class="sample-food" src="/optimized-images/site/YEMEK-2.webp.webp" alt="Nili’s Kitchen yemek fotoğrafı">
         <div id="dedicationPreview" class="dedication-preview" hidden><small id="coverDedication"></small><div class="nili-hand-signature">Nili</div></div>
       </div>
-      <button id="productPreviewButton" type="button" class="plain-button sample-button">Örnek kitabı incele</button>
+      <button id="productPreviewButton" type="button" class="plain-button sample-button" disabled>50 tariflik İngilizce numune hazırlanıyor</button>
       <div class="preview-price" hidden id="previewPrice"><span id="bookPrice"></span><small id="priceNote"></small></div>
     </aside>
   </main>
-  <div id="draftModal" class="draft-modal flipbook-modal" hidden>
+  <div id="draftModal" class="draft-modal flipbook-modal" role="dialog" aria-modal="true" aria-label="Premium tarif kitabı önizlemesi" hidden>
     <section>
       <button id="closeDraft" class="modal-close" type="button" aria-label="Kitabı kapat">×</button>
       <div class="flipbook-stage">
@@ -103,7 +115,7 @@
       <div class="flipbook-footer"><span id="pageCounter"></span><small>Sayfayı çevirmek için sağa veya sola tıkla</small></div>
     </section>
   </div>
-  <script src="/ebook-builder.js?v=26"></script>
+  <script src="/ebook-builder.js?v=29"></script>
 </body>
 </html>
 
