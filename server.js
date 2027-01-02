@@ -34,6 +34,11 @@ app.get("/admin.html", (req, res) => {
   res.sendFile(path.join(__dirname, "admin.html"));
 });
 
+// Admin can be opened on the API origin as well as the website origin.
+for(const file of ["premium-card.html","premium-card-page.js","premium-card.js","premium-card.css","logo-transparent.png"]){
+  app.get("/"+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
+}
+
 app.get("/nili-typography.css", (req, res) => {
   res.sendFile(path.join(__dirname, "nili-typography.css"));
 });
@@ -378,6 +383,10 @@ if (servesLocalWebsite) {
     "creator-dashboard.html",
     "creator.html",
     "ebook-builder.html",
+    "premium-card.html",
+    "premium-card.js",
+    "premium-card-page.js",
+    "premium-card.css",
     "how-it-works.html",
     "meal-plan.html",
     "nili-archive.html",
@@ -1960,7 +1969,9 @@ async function readEbookContentIndex(){
       difficulty:cleanExcelText(row["Zorluk"]),
       allergens:cleanExcelText(row["Alerjen"]),
       totalTime:cleanExcelText(row["Toplam Süre"]),
-      temperature:cleanExcelText(row["Sıcaklık"])
+      temperature:cleanExcelText(row["Sıcaklık"]),
+      passiveTime:cleanExcelText(row["Pasif Süre"]),
+      ebookSourceUrl:cleanExcelText(row["Kaynak URL"])
     });
   });
   rowsFrom("Ek İçerikler").forEach(row=>{
@@ -3160,16 +3171,88 @@ app.get("/world-recipe-options", (req,res) => {
   });
 });
 
+// Premium metadata is projected from approved source/selected-language data only.
+function premiumCardMetadata(source,enriched,localized,lang){
+  const stored=source.localizations?.[lang]||{};
+  const text=v=>typeof v==="string"||typeof v==="number"?String(v).trim():"";
+  const first=(...values)=>values.map(text).find(Boolean)||"";
+  const localizedValue=(key,original,...aliases)=>{
+    const saved=first(stored[key],...aliases.map(a=>stored[a]));
+    if(lang==="tr")return first(localized[key],original,saved);
+    if(saved)return saved;
+    const translated=text(localized[key]);
+    return translated&&translated!==text(original)?translated:"";
+  };
+  const sourceLinks=[source.sourceUrl,enriched.ebookSourceUrl].flatMap(value=>text(value).split(/[\s;|]+/)).filter(value=>/^https?:\/\//i.test(value));
+  return {
+    description:localizedValue("localizedSubtitle",enriched.localizedSubtitle||source.descriptionTr,"description","descriptionTr"),
+    subtitle:lang==="tr"?first(enriched.originalTitle!==localized.title?localized.title:""):first(stored.localizedSubtitle,localized.title!==enriched.originalTitle?localized.title:""),
+    difficulty:localizedValue("difficulty",enriched.difficulty||source.difficulty),
+    allergens:localizedValue("allergens",enriched.allergens||source.allergens),
+    servingSuggestion:localizedValue("servingSuggestion",enriched.servingSuggestion||source.servingSuggestion),
+    tip:localizedValue("tip",enriched.tip||source.tip),
+    storage:localizedValue("storage",enriched.storage||source.storageSuggestion,"storageSuggestion"),
+    equipment:localizedValue("equipment",source.equipment),
+    totalTime:first(enriched.totalTime),
+    passiveTime:first(enriched.passiveTime,source.passiveTimeText),
+    temperature:first(enriched.temperature,source.temperatureText),
+    countryCode:first(source.countryCode),
+    // The master currently records no verified per-serving nutrition fields.
+    // Do not derive or estimate nutrition from quantities or whole-recipe totals.
+    sources:[...new Set(sourceLinks)]
+  };
+}
+
+function storedPremiumDetail(enriched,lang){
+  if(lang==="tr")return {...enriched,_localizedLang:lang,_detailsLocalized:true};
+  const stored=enriched.localizations?.[lang];
+  if(!stored||typeof stored!=="object")return null;
+  // Title-only localization is not a complete recipe. Never mix in Turkish steps.
+  const ingredients=stored.extendedIngredients||stored.usedIngredients||stored.ingredientsText||stored.ingredients;
+  const instructions=stored.analyzedInstructions||stored.steps||stored.instructions;
+  const present=v=>Array.isArray(v)?v.length>0:typeof v==="string"&&v.trim().length>0;
+  if(!present(ingredients)||!present(instructions)||!textStoredTitle(stored.title))return null;
+  const out={...enriched,...stored,_localizedLang:lang,_detailsLocalized:true};
+  // Clear competing untranslated base payloads before rendering the stored details.
+  out.extendedIngredients=stored.extendedIngredients||[];
+  out.usedIngredients=stored.usedIngredients||[];
+  out.ingredientsText=stored.ingredientsText||stored.ingredients||"";
+  out.ingredients=stored.ingredients||[];
+  out.analyzedInstructions=stored.analyzedInstructions||[];
+  out.steps=stored.steps||[];
+  out.instructions=stored.instructions||"";
+  return out;
+}
+function textStoredTitle(v){return typeof v==="string"&&v.trim().length>0;}
+
+const ebookCataloguePool=async({query="",cuisine="",category="",storedOnly=false})=>{
+  const params={query,cuisine,category,limit:Number.MAX_SAFE_INTEGER};
+  return filterRenderableRecipes(storedOnly?searchNiliDiscovery(params):await searchNiliDiscoveryMultilingual(params));
+};
+async function ebookCatalogueDetail(id,lang,{storedOnly=false,premium=false}={}){
+  const source=readApprovedRecipes().find(r=>r.status==="approved"&&r.publishEnabled!==false&&"nili-"+r.id===id);
+  if(!source)return null;
+  const eligible=filterRenderableRecipes([mapNiliDiscoveryRecipe(source)]);
+  if(!eligible.length)return null;
+  const enriched=(await enrichEbookRecipes(eligible))[0];
+  const localized=storedOnly?storedPremiumDetail(enriched,lang):(await localizeDiscoveryRecipes([enriched],lang))[0];
+  if(!localized)return {_translationUnavailable:true};
+  const result={...localized,id:enriched.id};
+  if(premium)result.premiumMeta=premiumCardMetadata(source,enriched,localized,lang);
+  else delete result.premiumMeta;
+  return result;
+}
 registerEbookSelectionRoutes(app,{
-  getPool:async({query="",cuisine="",category=""})=>filterRenderableRecipes(await searchNiliDiscoveryMultilingual({query,cuisine,category,limit:Number.MAX_SAFE_INTEGER})),
-  loadDetail:async(id,lang)=>{
-    const source=readApprovedRecipes().find(r=>r.status==="approved"&&r.publishEnabled!==false&&"nili-"+r.id===id);
-    if(!source)return null;
-    const eligible=filterRenderableRecipes([mapNiliDiscoveryRecipe(source)]);
-    if(!eligible.length)return null;
-    const enriched=await enrichEbookRecipes(eligible);
-    return (await localizeDiscoveryRecipes(enriched,lang))[0]||null;
-  }
+  getPool:params=>ebookCataloguePool({...params,storedOnly:false}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang)
+});
+// Explicit middleware is required here: these routes precede the global
+// /admin authentication middleware. No client flag can unlock premium data.
+registerEbookSelectionRoutes({post:(route,handler)=>{
+  if(route!=="/ebook-selection")app.post("/admin/premium-card"+route,requireAdmin,handler);
+}},{
+  getPool:params=>ebookCataloguePool({...params,storedOnly:true}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang,{storedOnly:true,premium:true})
 });
 
 app.post("/discover-recipes", async (req,res) => {

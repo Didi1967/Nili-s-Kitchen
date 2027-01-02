@@ -65,7 +65,7 @@ export function registerEbookSelectionRoutes(app,{getPool,loadDetail}){
    const b=req.body||{},lang=String(b.lang||"tr").toLowerCase();
    if(!allowedLang(lang))return res.status(400).json({error:"Geçersiz dil."});
    const offset=Math.max(0,Math.floor(Number(b.offset)||0)),limit=Math.min(30,Math.max(1,Math.floor(Number(b.limit)||30)));
-   const pool=distinct(await getPool({query:String(b.query||"").slice(0,160),cuisine:String(b.cuisine||"").slice(0,120),category:String(b.category||"").slice(0,120)}));
+   const pool=distinct(await getPool({query:String(b.query||"").slice(0,160),cuisine:String(b.cuisine||"").slice(0,120),category:String(b.category||"").slice(0,120),storedOnly:b.storedOnly===true}));
    return res.json({recipes:pool.slice(offset,offset+limit).map(r=>recipeSummary(r,lang)),meta:{total:pool.length,hasMore:offset+limit<pool.length}});
   }catch(e){console.error("EBOOK SEARCH:",e.message);return res.status(500).json({error:"Tarifler yüklenemedi."});}
  });
@@ -73,7 +73,7 @@ export function registerEbookSelectionRoutes(app,{getPool,loadDetail}){
   try{
    const id=String(req.body?.id||"").trim(),lang=String(req.body?.lang||"tr").toLowerCase();
    if(!id||id.length>180||!allowedLang(lang))return res.status(400).json({error:"Geçersiz tarif veya dil."});
-   const recipe=await loadDetail(id,lang);
+   const recipe=await loadDetail(id,lang,{storedOnly:req.body?.storedOnly===true});
    if(!recipe)return res.status(404).json({error:"Tarif artık yayında değil."});
    if(recipe._translationUnavailable)return res.status(503).json({error:"Bu tarif seçtiğin dilde henüz hazır değil."});
    return res.json({recipe});

@@ -1,0 +1,79 @@
+@font-face{font-family:Caveat;src:url("/assets/fonts/Caveat-Variable.ttf") format("truetype");font-weight:400 700;font-display:swap}
+/* Approved Torta Diplomatica card: 1313 × 2188 proportions; content expands, never clipped. */
+.premium-card{container-type:inline-size;position:relative;display:grid;grid-template-columns:6.85% 25.51% minmax(0,1fr);width:100%;background:#fff;color:#33423d;text-align:start;font-family:"Nunito",Arial,sans-serif;border:0;box-sizing:border-box;isolation:isolate}
+.premium-card *{box-sizing:border-box}
+.pc-spine{position:relative;background:white;min-height:100%}
+.pc-spine-title{position:absolute;left:50%;top:49%;transform:translate(-50%,-50%) rotate(180deg);writing-mode:vertical-rl;display:flex;gap:5cqw;align-items:center;max-height:80%;font:400 5.1cqw/1 "Caveat",cursive;color:#171717;overflow-wrap:anywhere}
+.pc-spine-title em{color:#b73536;font-style:normal}
+.pc-spine-flag{position:absolute;left:50%;bottom:18%;transform:translateX(-50%) rotate(-90deg);font-size:3.2cqw;line-height:1}
+.pc-photo{position:relative;min-height:166.64cqw;overflow:hidden;background:#eee5d4}
+.pc-food{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
+.pc-logo{position:absolute;width:34%;height:auto;top:2.4%;left:12%;object-fit:contain;z-index:1}
+.pc-content{min-width:0;display:flex;flex-direction:column;padding:2.9cqw 2.8cqw 1.3cqw 1.7cqw;font-size:1.25cqw;line-height:1.28;overflow-wrap:anywhere}
+.pc-heading{width:46%;min-height:18.4cqw;padding:0 1.8cqw 1cqw;color:#285b48}
+.pc-country{display:flex;align-items:center;gap:.7cqw;font-size:1.25cqw;line-height:1.4;min-height:2cqw}
+.pc-country span{font-size:1.9cqw}
+.pc-heading h2{margin:3.9cqw 0 .1cqw;color:#285b48;font:700 3.75cqw/1.03 "Caveat",cursive;overflow-wrap:anywhere}
+.pc-subtitle{color:#e87428;margin:0 0 .7cqw}
+.pc-heading p{margin:0;white-space:pre-line}
+.pc-columns{display:grid;grid-template-columns:minmax(0,.955fr) minmax(0,1fr);gap:3.9cqw;align-items:start}
+.pc-column{min-width:0}
+.pc-section{margin:0 0 2.2cqw}
+.pc-section h3,.pc-sources summary{margin:0 0 .8cqw;padding:.28cqw 1.7cqw .38cqw;background:#eee5d4;border-radius:.9cqw;color:#285b48;font:700 2.5cqw/1.04 "Caveat",cursive;overflow-wrap:anywhere}
+.pc-section p,.pc-sources p{margin:0;padding:.5cqw 1.7cqw;white-space:pre-line}
+.pc-ingredients{list-style:none;padding:0 1.7cqw;margin:0}
+.pc-ingredients li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5cqw 1.2cqw;align-items:start;padding:.45cqw 0;border-bottom:1px solid #e8decb}
+.pc-qty{color:#285b48;max-width:13cqw;white-space:normal}
+.pc-group{grid-column:1/-1;color:#bd9140;font-size:1.16cqw}
+.pc-method-column>.pc-section:nth-child(2){margin-top:3.7cqw}
+.pc-method{padding:0 1.4cqw 0 1.7cqw;margin:0;list-style:none;counter-reset:pc-step}
+.pc-method li{counter-increment:pc-step;position:relative;padding-inline-start:1.8cqw;margin:.65cqw 0 .95cqw;white-space:pre-line}
+.pc-method li:before{content:counter(pc-step) ".";position:absolute;inset-inline-start:0;color:#285b48;font-weight:800}
+.pc-facts,.pc-nutrition{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.9cqw 1.3cqw;padding:1.4cqw 1.7cqw 0}
+.pc-metric{min-width:0;padding:0 0 .7cqw;border-bottom:1px solid #e8decb}
+.pc-metric strong,.pc-metric small{display:block;font-size:1.25cqw;line-height:1.3;font-weight:400}
+.pc-metric strong{color:#285b48;margin-bottom:.4cqw}
+.pc-metric small,.pc-missing,.pc-nutrition-note{color:#718078}
+.pc-time{color:#285b48}
+.pc-details-column>.pc-section:first-child{margin-bottom:3.9cqw}
+.pc-details-column>.pc-section:nth-child(2){min-height:20cqw;margin-bottom:2.2cqw}
+.pc-nutrition{grid-template-columns:repeat(3,minmax(0,1fr));gap:2cqw .8cqw}
+.pc-nutrition .pc-metric{border:0}
+.pc-sources summary{display:flex;list-style:none;cursor:pointer;justify-content:space-between;align-items:center}
+.pc-sources summary::-webkit-details-marker{display:none}
+.pc-sources summary:after{content:"+";color:#bd9140;font-family:Arial,sans-serif;font-weight:400}
+.pc-sources[open] summary:after{content:"−"}
+.pc-sources ul{padding:0 1.7cqw;list-style:none}
+.pc-sources li{margin:1cqw 0}
+.pc-sources a{color:#285b48;text-decoration:underline;overflow-wrap:anywhere}
+.pc-footer{margin-top:auto;padding-top:.65cqw;border-top:1px solid #e8decb;display:flex;gap:.7cqw;align-items:center;color:#718078;font-size:.9cqw;min-height:2cqw;direction:ltr}
+.pc-footer img{width:2.6cqw;height:auto}
+.pc-footer span:last-child{margin-left:auto}
+.premium-card:lang(ar) .pc-heading h2,.premium-card:lang(ar) h3,.premium-card:lang(ar) summary,.premium-card:lang(ja) .pc-heading h2,.premium-card:lang(ja) h3,.premium-card:lang(ja) summary,.premium-card:lang(zh) .pc-heading h2,.premium-card:lang(zh) h3,.premium-card:lang(zh) summary{font-family:Arial,sans-serif;font-size:2.1cqw;line-height:1.35}
+.premium-card:lang(ar) .pc-spine-title,.premium-card:lang(ja) .pc-spine-title,.premium-card:lang(zh) .pc-spine-title{font-family:Arial,sans-serif}
+.flipbook-page.page-recipe.premium-recipe-page{width:min(100%,650px);max-width:100%;height:min(76vh,950px);aspect-ratio:auto;overflow:auto;border:0;border-radius:0;background:#fff;cursor:auto;overscroll-behavior:contain}
+.premium-recipe-page .premium-card{min-width:540px}
+@media(max-width:700px){.flipbook-page.page-recipe.premium-recipe-page{height:65vh;width:100%;max-width:100%}}
+.pc-production{margin:0;background:#f8f5ee;color:#285b48;font:15px/1.5 Nunito,Arial,sans-serif}
+.pc-production header.pc-toolbar{padding:16px max(16px,calc((100vw - 1150px)/2));background:white;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e8decb}
+.pc-toolbar img{width:48px;vertical-align:middle}.pc-toolbar a{color:#285b48;text-decoration:none;font-weight:800}
+.pc-workspace{max-width:1150px;margin:auto;padding:22px;display:grid;grid-template-columns:minmax(250px,310px) minmax(0,1fr);gap:24px}
+.pc-controls h1{font-size:25px;margin:0 0 16px;line-height:1.2}
+.pc-controls label{display:block;font-weight:700;margin-bottom:9px}
+.pc-controls input,.pc-controls select,.pc-controls button,.pc-preview-actions button{font:inherit;color:#285b48;border:1px solid #d9d1c0;border-radius:8px;padding:10px;background:#fff}
+.pc-controls input,.pc-controls select{width:100%;display:block}.pc-controls button,.pc-preview-actions button{cursor:pointer;font-weight:800}.pc-controls button[type=submit]{background:#285b48;color:white;width:100%}
+.pc-controls button:disabled,.pc-preview-actions button:disabled{opacity:.45;cursor:default}
+.pc-results{display:grid;gap:6px;margin:12px 0;max-height:450px;overflow:auto}
+.pc-results button{display:flex;align-items:center;gap:9px;text-align:left;width:100%}.pc-results img{width:44px;height:44px;object-fit:cover;border-radius:5px}
+.pc-results button[aria-pressed=true]{outline:2px solid #285b48;outline-offset:-2px;background:#eee5d4}
+.pc-results small{display:block;font-weight:400;color:#718078}
+.pc-preview{min-width:0}.pc-preview-actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.pc-preview-shell{overflow:auto;background:#e8decb;min-height:300px;padding:12px}
+.pc-preview-shell .premium-card{margin:auto;max-width:1313px}
+.pc-preview-shell.is-readable .premium-card{min-width:760px}
+.pc-empty{color:#718078;padding:20px}
+@media(max-width:750px){.pc-workspace{display:block;padding:14px}.pc-preview{margin-top:18px}.pc-results{max-height:250px}.pc-preview-shell{padding:5px}}
+@page premium-card-sheet{size:131.3mm 218.8mm;margin:0}
+@media print{body.pc-production{background:#fff}.pc-production .pc-toolbar,.pc-production .pc-controls,.pc-production .pc-preview-actions{display:none!important}.pc-production .pc-workspace,.pc-production .pc-preview,.pc-production .pc-preview-shell{display:block;margin:0;padding:0;max-width:none;width:100%;overflow:visible;background:white}.pc-production .pc-preview-shell .premium-card{page:premium-card-sheet;width:131.3mm;min-width:0;max-width:none;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}.pc-production .pc-section,.pc-production .pc-method li,.pc-production .pc-ingredients li{break-inside:avoid}.pc-production .pc-sources:not([open])>*:not(summary){display:none}}
+
+.pc-workspace[hidden],#pcSessionStatus[hidden]{display:none!important} #pcSessionStatus{padding:24px;text-align:center}
