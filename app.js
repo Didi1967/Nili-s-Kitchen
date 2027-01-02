@@ -6147,6 +6147,8 @@ if(username || email){
 
   const dashLink = document.getElementById("userDashboardLink");
   const mealPlanLink = document.getElementById("userMealPlanLink");
+  const ebookLink = document.getElementById("userEbookLink");
+  if(ebookLink)ebookLink.href="ebook-builder.html?lang="+encodeURIComponent(currentLang);
   const addLink = document.getElementById("userAddRecipeLink");
   const howLink = document.getElementById("userHowLink");
 
