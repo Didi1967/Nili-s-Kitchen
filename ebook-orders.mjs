@@ -12,7 +12,7 @@ const safeEqual=(a,b)=>typeof a==="string"&&typeof b==="string"&&a.length===b.le
 export function validateEbookOrder(body,pool){
  const b=body||{},lang=clean(b.lang,8),size=String(b.size||"");
  if(!BOOK_LANGUAGES.includes(lang)||(size!=="full"&&!BOOK_SIZES.includes(Number(size))))throw fail("Geçersiz kitap paketi veya dili.");
- const name=clean(b.name,100),email=clean(b.email,254).toLowerCase(),title=clean(b.title,70),recipient=clean(b.recipient,40),message=clean(b.message,90);
+ const name=clean(b.name,100),email=clean(b.email,254).toLowerCase(),title=clean(b.title,70),recipient=clean(b.recipient,100),message=clean(b.message,300);
  if(!name||!title||!/^([^\s@<>]+)@([^\s@<>]+\.[^\s@<>]+)$/.test(email)||/[\r\n]/.test(email)||b.confirmed!==true)throw fail("Ad, e-posta, kitap adı ve sipariş onayı zorunlu.");
  const all=distinct(pool),byId=new Map(all.map(r=>[String(r.id),r]));
  if(!Array.isArray(b.recipeIds)||!b.recipeIds.length||b.recipeIds.length>MAX_RECIPES||b.recipeIds.some(id=>typeof id!=="string"||id.length>180))throw fail("Tarif seçimi geçersiz.");
