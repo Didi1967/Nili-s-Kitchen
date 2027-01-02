@@ -34,6 +34,11 @@ app.get("/admin.html", (req, res) => {
   res.sendFile(path.join(__dirname, "admin.html"));
 });
 
+// Admin can be opened on the API origin as well as the website origin.
+for(const file of ["premium-card.html","premium-card-page.js","premium-card.js","premium-card.css","logo-transparent.png"]){
+  app.get("/"+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
+}
+
 app.get("/nili-typography.css", (req, res) => {
   res.sendFile(path.join(__dirname, "nili-typography.css"));
 });
@@ -3220,21 +3225,34 @@ function storedPremiumDetail(enriched,lang){
 }
 function textStoredTitle(v){return typeof v==="string"&&v.trim().length>0;}
 
+const ebookCataloguePool=async({query="",cuisine="",category="",storedOnly=false})=>{
+  const params={query,cuisine,category,limit:Number.MAX_SAFE_INTEGER};
+  return filterRenderableRecipes(storedOnly?searchNiliDiscovery(params):await searchNiliDiscoveryMultilingual(params));
+};
+async function ebookCatalogueDetail(id,lang,{storedOnly=false,premium=false}={}){
+  const source=readApprovedRecipes().find(r=>r.status==="approved"&&r.publishEnabled!==false&&"nili-"+r.id===id);
+  if(!source)return null;
+  const eligible=filterRenderableRecipes([mapNiliDiscoveryRecipe(source)]);
+  if(!eligible.length)return null;
+  const enriched=(await enrichEbookRecipes(eligible))[0];
+  const localized=storedOnly?storedPremiumDetail(enriched,lang):(await localizeDiscoveryRecipes([enriched],lang))[0];
+  if(!localized)return {_translationUnavailable:true};
+  const result={...localized,id:enriched.id};
+  if(premium)result.premiumMeta=premiumCardMetadata(source,enriched,localized,lang);
+  else delete result.premiumMeta;
+  return result;
+}
 registerEbookSelectionRoutes(app,{
-  getPool:async({query="",cuisine="",category="",storedOnly=false})=>{
-    const params={query,cuisine,category,limit:Number.MAX_SAFE_INTEGER};
-    return filterRenderableRecipes(storedOnly?searchNiliDiscovery(params):await searchNiliDiscoveryMultilingual(params));
-  },
-  loadDetail:async(id,lang,{storedOnly=false}={})=>{
-    const source=readApprovedRecipes().find(r=>r.status==="approved"&&r.publishEnabled!==false&&"nili-"+r.id===id);
-    if(!source)return null;
-    const eligible=filterRenderableRecipes([mapNiliDiscoveryRecipe(source)]);
-    if(!eligible.length)return null;
-    const enriched=(await enrichEbookRecipes(eligible))[0];
-    const localized=storedOnly?storedPremiumDetail(enriched,lang):(await localizeDiscoveryRecipes([enriched],lang))[0];
-    if(!localized)return {_translationUnavailable:true};
-    return {...localized,id:enriched.id,premiumMeta:premiumCardMetadata(source,enriched,localized,lang)};
-  }
+  getPool:params=>ebookCataloguePool({...params,storedOnly:false}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang)
+});
+// Explicit middleware is required here: these routes precede the global
+// /admin authentication middleware. No client flag can unlock premium data.
+registerEbookSelectionRoutes({post:(route,handler)=>{
+  if(route!=="/ebook-selection")app.post("/admin/premium-card"+route,requireAdmin,handler);
+}},{
+  getPool:params=>ebookCataloguePool({...params,storedOnly:true}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang,{storedOnly:true,premium:true})
 });
 
 app.post("/discover-recipes", async (req,res) => {
