@@ -41,3 +41,70 @@ main{width:min(1420px,calc(100% - 28px));margin:0 auto 0 286px;padding-left:14px
 /* Nili card-family redesign */
 .flipbook-page.page-cover{aspect-ratio:1/1;width:min(78vh,760px);border:0;border-radius:4px 18px 18px 4px;background:#f8ead2;box-shadow:10px 8px 0 #efe0c4,15px 13px 0 #c89b50,28px 34px 70px #0009}.nili-book-cover{overflow:hidden;background:#f8ead2 url('/recipe-posters/decorative-vegetable-overlay-v1.png') left bottom/58% auto no-repeat}.nili-book-cover:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 24% 16%,#fff9,transparent 32%),repeating-linear-gradient(0deg,transparent,transparent 17px,#c9974c0a 18px)}.book-gold-frame{position:absolute;z-index:8;inset:8px;border:3px double #d0a04e;box-shadow:inset 0 0 0 5px #f7e7c8;pointer-events:none}.book-gold-frame:before,.book-gold-frame:after{content:"";position:absolute;width:34px;height:34px;border-color:#b98534}.book-gold-frame:before{top:7px;left:7px;border-top:3px double;border-left:3px double}.book-gold-frame:after{right:7px;bottom:7px;border-right:3px double;border-bottom:3px double}.digital-cover>.cover-food-image{position:absolute;z-index:1;top:0;right:0;width:57%;height:55%;object-fit:cover;border-radius:0 0 0 55%;opacity:1}.cover-photo-fade{position:absolute;z-index:2;top:0;right:0;width:67%;height:62%;background:linear-gradient(90deg,#f8ead2 0,transparent 42%),linear-gradient(0deg,#f8ead2 0,transparent 38%)}.digital-cover>.cover-nili-character{position:absolute;z-index:5;right:-1%;bottom:-2%;width:43%;height:59%;object-fit:contain;object-position:right bottom;opacity:1;filter:drop-shadow(-8px 8px 10px #5b321f32)}.page-cover .digital-cover-copy{position:absolute;z-index:6;inset:9% 42% 15% 7%;padding:3%;align-items:flex-start;justify-content:flex-start;border:0;color:#173f29;text-align:left}.page-cover .digital-cover-copy span{color:#e55d27;font:900 clamp(10px,1.4vw,16px) Nunito,sans-serif;letter-spacing:.18em}.page-cover .digital-cover-copy em{margin-top:5%;color:#447333;font:700 clamp(14px,2.2vw,25px) Caveat,cursive}.page-cover .digital-cover-copy h2{margin:7% 0 4%;color:#214f25;font:400 clamp(38px,6.2vw,78px)/.88 'Lilita One',Nunito,sans-serif;text-shadow:1px 2px #fff}.page-cover .digital-cover-copy p{padding:8px 18px;color:#fff;background:#e55e28;font:900 clamp(14px,2vw,23px) Nunito,sans-serif;clip-path:polygon(3% 8%,97% 0,100% 83%,2% 100%)}.page-cover .digital-cover-copy small{max-width:88%;margin-top:auto;color:#214f25;font:700 clamp(17px,2.5vw,29px)/1.05 Caveat,cursive}.cover-heart{position:absolute;z-index:7;top:5%;left:38%;color:#e7602d;font:400 clamp(38px,6vw,70px) Caveat,cursive;transform:rotate(-9deg)}.cover-brush-message{position:absolute;z-index:7;right:3%;bottom:3%;width:48%;padding:10px 20px;color:white;background:#315b24;clip-path:polygon(2% 14%,98% 0,100% 84%,0 100%);font:700 clamp(10px,1.4vw,16px) Kalam,cursive;text-align:center}
 .flipbook-page.page-recipe{border:3px double #c9943f;background:#f8ead2}.book-leaf{box-shadow:inset 0 0 0 5px #f4dfbd,inset 0 0 0 7px #d2a34f;background-color:#faeed9;background-image:linear-gradient(#fff5,#fff5),url('/recipe-posters/decorative-vegetable-overlay-v1.png');background-repeat:no-repeat;background-position:left bottom;background-size:58% auto}.recipe-right-page{background-position:right bottom}.book-leaf:before{content:"♡";position:absolute;top:2.5%;right:5%;color:#e45d29;font:700 clamp(20px,2.5vw,34px) Caveat,cursive}.book-leaf header{position:relative;z-index:2}.book-leaf header h2{letter-spacing:.01em}.book-leaf h3,.recipe-right-page header h2{position:relative;color:#fff;text-align:center;text-shadow:0 1px #274220;background:#df622d;clip-path:polygon(2% 13%,97% 0,100% 84%,1% 100%);filter:drop-shadow(0 3px 0 #6d492020)}.recipe-right-page header h2{margin-top:5px;padding:8px 14px;background:#315f27;font-size:clamp(18px,2.2vw,29px)}.spread-food-photo{border-color:#fff8e9;box-shadow:0 8px 20px #4f321e45}.spread-facts span{border-color:#d5ac6a;background:#fff5df}.spread-ingredients li:before{color:#47782f}.spread-steps li>b:before{background:#47782f}.spread-notes section{border-color:#dda96a;background:#fff3daee}.book-leaf footer{color:#fff;background:#315b24;border:0;clip-path:polygon(2% 12%,98% 0,100% 85%,0 100%)}
+
+/* Single-page personal book picker. Scoped to the builder, not the flipbook interior. */
+.one-page-builder{display:block;min-height:100vh;margin:0;background:#fff;color:#284137;font-family:Nunito,Arial,sans-serif}
+.one-page-builder [hidden]{display:none!important}
+.single-book-top{height:68px;display:flex;align-items:center;justify-content:space-between;padding:0 max(20px,calc((100vw - 1100px)/2));border-bottom:1px solid #e2e7df;background:#fff;gap:12px}
+.single-book-top a{color:#285b48;text-decoration:none;display:flex;align-items:center;font-weight:800;font-size:16px;white-space:nowrap}
+.single-book-top img{width:46px;height:46px;object-fit:contain;margin-right:9px}
+.one-page-builder .single-book-layout{max-width:1100px;width:100%;margin:0 auto;padding:28px 20px 55px;display:grid;grid-template-columns:minmax(0,640px) minmax(235px,340px);gap:42px;align-items:start}
+.single-book-form h1{margin:0;color:#285b48;font:700 clamp(30px,4vw,43px)/1.05 Caveat,Nunito,sans-serif}
+.single-book-lead{margin:8px 0 0;font-size:15px;color:#617269}
+.single-book-section{padding:20px 0 17px;border-bottom:1px solid #e0e7df}
+.single-book-section h2{margin:0 0 11px;font:800 16px/1.2 Nunito,sans-serif;color:#285b48}
+.size-choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.size-choices button,.plain-button{border:1px solid #b6c8ba;border-radius:7px;color:#285b48;background:white;padding:10px 12px;min-height:43px;font:800 15px Nunito,sans-serif;cursor:pointer}
+.size-choices button[aria-pressed=true]{color:#fff;background:#285b48;border-color:#285b48}
+.size-choices button:disabled{opacity:.42;cursor:not-allowed}
+.inline-status{margin:8px 0 0;font-size:13px;color:#62766b}
+.selection-modes{padding:0;margin:0;border:0;display:grid;gap:6px;min-width:0}
+.selection-modes label{display:flex;align-items:center;gap:11px;padding:11px 12px;border:1px solid #dbe4db;border-radius:7px;cursor:pointer;min-height:49px}
+.selection-modes label:has(input:checked){background:#f0f6f1;border-color:#285b48}
+.selection-modes input,.favorite-option input{accent-color:#285b48;width:17px;height:17px;flex:none}
+.selection-modes b,.selection-modes small{display:block;font-size:14px}
+.selection-modes small{color:#65786b;font-weight:600;font-size:12px}
+.choice-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px}
+.choice-fields .wide{grid-column:1/-1}
+.choice-fields label{display:grid;gap:4px;font-size:13px;color:#285b48;font-weight:800;min-width:0}
+.choice-fields input,.choice-fields select,#selectedQuery{width:100%;min-width:0;min-height:43px;padding:9px 10px;border:1px solid #b6c8ba;border-radius:7px;background:#fff;color:#263e31;font:600 15px Nunito,sans-serif}
+.favorite-option{display:flex;gap:7px;align-items:center;padding:9px 0 0;font-size:14px;color:#285b48}
+.selection-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#eff5ee;padding:10px;border-radius:7px;margin-top:8px;font-size:14px}
+.selection-summary .plain-button{min-height:34px;font-size:13px;padding:6px 8px}
+.single-book-action{margin-top:15px}
+.primary-book-button,.fill-button{width:100%;min-height:48px;padding:12px;border:0;border-radius:8px;background:#285b48;color:#fff;font:800 16px Nunito,sans-serif;cursor:pointer}
+.primary-book-button:disabled,.fill-button:disabled{opacity:.45;cursor:not-allowed}
+.fill-button{margin-top:10px;background:#e9f0e9;color:#285b48;border:1px solid #b6c8ba}
+.one-page-builder .draft-status{margin:5px 0 0;min-height:15px;text-align:left;font-size:13px;color:#52695b}
+.one-page-builder .draft-status.is-error{color:#ad3030}
+.single-book-preview{position:sticky;top:20px;display:grid;gap:12px;padding-top:12px}
+.sample-cover{min-width:0;aspect-ratio:0.60;display:flex;flex-direction:column;align-items:center;overflow:hidden;border:1px solid #e7e0d5;box-shadow:0 8px 24px #243d2820;background:white;text-align:center}
+.sample-logo{width:76px;height:76px;object-fit:contain;margin:16px 0 0}
+.sample-cover h2{max-width:90%;margin:8px 0;color:#285b48;font:700 clamp(23px,3vw,34px)/1.05 Caveat,sans-serif;overflow-wrap:anywhere}
+.sample-cover p{font-size:14px;color:#e87428;font-weight:800;margin:0 0 10px}
+.sample-food{width:100%;flex:1;min-height:0;object-fit:cover}
+.sample-cover small{padding:12px 9px;font-size:13px;color:#285b48;overflow-wrap:anywhere;max-width:100%}
+.sample-button{width:100%}
+.one-page-builder #manualPicker{margin-top:10px;padding:12px 0 3px}
+.manual-meter{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0;font-size:13px;font-weight:800;color:#285b48}
+.manual-meter progress{width:50%;height:6px;accent-color:#285b48}
+.one-page-builder #recipeResults{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:420px;overflow:auto;padding:3px}
+.one-page-builder .recipe-choice{display:block;min-width:0;min-height:110px;position:relative}
+.one-page-builder .recipe-choice img{width:100%;height:95px;object-fit:cover}
+.one-page-builder .recipe-choice section{padding:5px}
+.one-page-builder .recipe-choice h3{font-size:13px;line-height:1.2}
+.one-page-builder .recipe-choice p{font-size:10px}
+.one-page-builder .picker-toolbar{flex-wrap:wrap}
+.selected-pagination{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px}
+.selected-pagination button{min-height:32px;font-size:12px;padding:5px 8px}
+.selected-pagination button:disabled{opacity:.45}
+.sr-only{position:absolute!important;overflow:hidden;width:1px;height:1px;clip-path:inset(50%);white-space:nowrap}
+.ebook-detail-status{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;background:#fff;color:#285b48;font:800 16px Nunito,sans-serif;gap:12px}
+.ebook-detail-status button{margin:auto;padding:9px 15px;border-radius:7px;border:1px solid #285b48;background:#fff;color:#285b48;cursor:pointer}
+@media(max-width:720px){.single-book-top{height:55px;padding:0 14px}.single-book-top img{width:40px;height:40px}.one-page-builder .single-book-layout{display:flex;flex-direction:column;padding:18px 15px 35px;gap:15px}.single-book-form{width:100%}.single-book-preview{position:static;width:100%;max-width:270px;margin:0 auto}.single-book-section{padding:14px 0 13px}.size-choices{gap:6px}.size-choices button{min-height:40px;font-size:14px;padding:8px 4px}.selection-modes label{min-height:46px;padding:8px 9px}.single-book-top a{font-size:14px}.one-page-builder #recipeResults{grid-template-columns:repeat(2,minmax(0,1fr))}.choice-fields input,.choice-fields select{font-size:16px}}
+.dedication-preview,.personal-dedication-leaf{background:#fff;color:#355443;text-align:center}
+.one-page-builder .sample-cover .dedication-preview small,.handwritten-dedication{font-family:Caveat,Kalam,cursive;font-size:clamp(20px,3vw,34px);font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere;color:#355443}
+.nili-hand-signature{font-family:Caveat,Kalam,cursive;font-size:38px;font-weight:700;display:block;color:#355443;transform:rotate(-7deg);text-align:center}
+.personal-dedication-leaf{display:flex!important;flex-direction:column;justify-content:center;align-items:center;gap:16px;padding:25px!important}
+.personal-dedication-leaf .handwritten-dedication{background:none!important;border:0!important;box-shadow:none!important}
+.one-page-builder .personal-dedication-leaf .handwritten-dedication{color:#355443;background:#fff;transform:none;font:600 clamp(19px,3vw,34px) Caveat,Kalam,cursive}
