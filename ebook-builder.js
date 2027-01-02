@@ -1,177 +1,81 @@
 const IS_LOCAL_PREVIEW = ["127.0.0.1","localhost"].includes(window.location.hostname);
 const API_BASE = window.NILI_API_BASE || (IS_LOCAL_PREVIEW ? "http://127.0.0.1:3000" : "https://api.niliskitchen.com");
 const APPROVED_CARD_BASE = window.NILI_CARD_BASE || "https://api.niliskitchen.com";
-const selectedRecipes = new Map();
-let visibleRecipes = [];
-let currentOffset = 0;
-let hasMore = false;
-const PAGE_SIZE = 30;
-
-const $ = id => document.getElementById(id);
-const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[ch]));
-const mediaUrl = value => {
-  const url = String(value || "");
-  if(!url) return "/logo.jpeg";
-  if(/^https?:\/\//i.test(url)) return url;
-  return `${API_BASE}/${url.replace(/^\/+/,"")}`;
-};
-const recipeImage = recipe => recipe.image || recipe.mediaUrl || recipe.originalMediaUrl || recipe.imageUrl || recipe.photo || recipe.mediaUrls?.[0] || "";
-const targetSize = () => $("bookSize").value === "full" ? Infinity : Number($("bookSize").value);
-
-function setDraftStatus(message, tone = ""){
-  const node=$("draftStatus");
-  if(!node) return;
-  node.className=`draft-status${tone ? ` is-${tone}` : ""}`;
-  node.textContent=message;
-}
-
-function priceForSize(value){
-  if(String(value) === "50") return "€0*";
-  if(value === "full") return "€49,90";
-  const size = Number(value);
-  if(size <= 20) return "€7,90";
-  if(size <= 50) return "€11,90";
-  if(size <= 100) return "€16,90";
-  if(size <= 300) return "€24,90";
-  if(size <= 500) return "€32,90";
-  return "€44,90";
-}
-
+const $=id=>document.getElementById(id);
+const escapeHtml=value=>String(value??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const mediaUrl=value=>{const url=String(value||"");return !url?"/logo.jpeg":/^https?:\/\//i.test(url)?url:API_BASE+"/"+url.replace(/^\/+/, "");};
+const recipeImage=r=>r?.image||r?.mediaUrl||r?.originalMediaUrl||r?.imageUrl||r?.photo||r?.mediaUrls?.[0]||"";
+const idOf=r=>String(r?.id||r?.sourceId||"");
+const size=()=>$("bookSize").value;
+const targetSize=()=>size()==="full"?Infinity:Number(size());
+const mode=()=>document.querySelector('input[name="selectionMode"]:checked').value;
+const selectedRecipes=new Map();
+let visibleRecipes=[],currentOffset=0,hasMore=false,availableCount=null,revision=0,searchRevision=0,selectedPage=0,busy=false,autoReady=false;
+const PAGE_SIZE=30,TRAY_SIZE=12;
+let favorites=[];
+try{favorites=JSON.parse(localStorage.getItem("niliFavorites")||"[]").map(r=>typeof r==="object"?idOf(r):String(r)).filter(Boolean)}catch{}
+const dedication=()=>{const name=$("recipientName").value.trim(),message=$("bookMessage").value.trim();return message||name;};
+function setDraftStatus(message,tone=""){$("draftStatus").className="draft-status"+(tone?" is-"+tone:"");$("draftStatus").textContent=message;}
+async function post(path,body){const response=await fetch(API_BASE+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const data=await response.json();if(!response.ok)throw new Error(data.error||"Tarifler yüklenemedi");return data;}
+function payload(extra={}){return{size:size(),lang:$("bookLanguage").value,cuisine:mode()==="filtered"&&size()!=="full"?$("autoCuisine").value:"",category:mode()==="filtered"&&size()!=="full"?$("autoCategory").value:"",preferredIds:$("preferFavorites").checked?favorites:[],...extra};}
 function updateBookSummary(){
-  const rawTarget = $("bookSize").value;
-  const target = targetSize();
-  $("coverTitle").textContent = $("bookTitle").value.trim() || "Benim Tarif Kitabım";
-  $("coverCount").textContent = rawTarget === "full" ? "Tüm" : rawTarget;
-  $("bookPrice").textContent = priceForSize(rawTarget);
-  $("priceNote").textContent = String(rawTarget) === "50" ? "* İlk 100 adet için lansman hediyesi." : "Ödeme sistemi sonraki aşamada bağlanacak.";
-  const recipient=$("recipientName").value.trim();
-  const message=$("bookMessage").value.trim() || "Nili's Kitchen'dan sevgiyle";
-  $("coverDedication").textContent=`${recipient ? `${recipient}’ye ` : ""}${message} ♡`;
-  $("selectedCount").textContent = selectedRecipes.size;
-  $("targetCount").textContent = rawTarget === "full" ? "Tümü" : rawTarget;
-  $("selectionProgress").style.width = `${target === Infinity ? (selectedRecipes.size ? 12 : 0) : Math.min(100, selectedRecipes.size / target * 100)}%`;
-  renderSelectedRecipes();
+ const full=size()==="full",manual=mode()==="manual"&&!full,goal=full?availableCount:targetSize(),n=selectedRecipes.size;
+ $("coverTitle").textContent=$("bookTitle").value.trim()||"Benim Tarif Kitabım";$("coverCount").textContent=goal??"Tümü";
+ $("coverDedication").textContent=dedication();$("dedicationPreview").hidden=!dedication();
+ $("selectionModes").hidden=full;$("fullNote").hidden=!full;$("autoFilters").hidden=full||mode()!=="filtered";$("manualPicker").hidden=!manual;
+ $("favoriteOption").hidden=!favorites.length||full;$("selectionSummary").hidden=!autoReady||manual||full;
+ $("selectionSummaryText").textContent=n+" tarif seçildi";$("selectedCount").textContent=n;$("targetCount").textContent=goal??"Tümü";
+ $("selectionProgress").max=Math.max(1,goal||1);$("selectionProgress").value=n;
+ for(const b of $("sizeChoices").querySelectorAll("button")){b.setAttribute("aria-pressed",String(b.dataset.size===size()));b.disabled=busy||(availableCount!==null&&b.dataset.size!=="full"&&Number(b.dataset.size)>availableCount);}
+ for(const el of document.querySelectorAll("#selectionModes input,#autoFilters select,#favoriteOption input,#bookLanguage"))el.disabled=busy;
+ $("draftButton").disabled=busy||availableCount===null||!availableCount||(!full&&goal>availableCount)||(manual&&n!==goal);
+ $("fillRemaining").disabled=busy||availableCount===null||goal>availableCount||n>=goal;
+ renderSelectedRecipes();
 }
-
 function renderSelectedRecipes(){
-  const tray=$("selectedRecipeTray");
-  const recipes=[...selectedRecipes.values()];
-  tray.hidden=!recipes.length;
-  $("selectedTrayCount").textContent=`${recipes.length} tarif`;
-  $("selectedRecipeList").innerHTML=recipes.map(recipe=>{
-    const id=String(recipe.id || recipe.sourceId || "");
-    return `<article class="selected-recipe-item">
-      <img src="${escapeHtml(mediaUrl(recipeImage(recipe)))}" alt="" onerror="this.src='/logo.jpeg'">
-      <span>${escapeHtml(recipe.title || "İsimsiz tarif")}</span>
-      <button type="button" data-remove-recipe="${escapeHtml(id)}" aria-label="${escapeHtml(recipe.title || "Tarif")} tarifini kitaptan çıkar">×</button>
-    </article>`;
-  }).join("");
+ const q=$("selectedQuery").value.trim().toLocaleLowerCase(),all=[...selectedRecipes.values()],list=all.filter(r=>String(r.title||"").toLocaleLowerCase().includes(q));
+ const pages=Math.max(1,Math.ceil(list.length/TRAY_SIZE));selectedPage=Math.min(selectedPage,pages-1);$("selectedRecipeTray").hidden=!all.length;
+ $("selectedTrayCount").textContent=all.length+" tarif";$("selectedPageLabel").textContent=(selectedPage+1)+" / "+pages;$("selectedPrev").disabled=selectedPage===0;$("selectedNext").disabled=selectedPage>=pages-1;
+ $("selectedRecipeList").innerHTML=list.slice(selectedPage*TRAY_SIZE,(selectedPage+1)*TRAY_SIZE).map(r=>`<article class="selected-recipe-item"><img loading="lazy" src="${escapeHtml(mediaUrl(recipeImage(r)))}" alt=""><span>${escapeHtml(r.title)}</span><button type="button" data-remove-recipe="${escapeHtml(idOf(r))}" aria-label="Tarifi çıkar">×</button></article>`).join("");
 }
-
-async function loadOptions(){
-  try{
-    const response = await fetch(`${API_BASE}/world-recipe-options`);
-    const data = await response.json();
-    (data.cuisines || []).forEach(item => $("recipeCuisine").insertAdjacentHTML("beforeend", `<option value="${escapeHtml(item.id)}">${escapeHtml(item.label)}</option>`));
-    (data.categories || []).forEach(item => {
-      const value=typeof item === "object" ? item.id : item;
-      const label=typeof item === "object" ? item.label : item;
-      $("recipeCategory").insertAdjacentHTML("beforeend", `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`);
-    });
-  }catch(error){ console.warn("Book options failed", error); }
+async function refreshCount(){
+ const rev=++revision;availableCount=null;$("catalogStatus").textContent="Tarif arşivi kontrol ediliyor…";updateBookSummary();
+ try{const data=await post("/ebook-selection",payload({countOnly:true}));if(rev!==revision)return;availableCount=data.availableCount;$("catalogStatus").textContent=availableCount+" uygun tarif var.";}
+ catch(e){if(rev!==revision)return;$("catalogStatus").textContent="Arşiv yüklenemedi. Tekrar denemek için seçimi değiştir.";setDraftStatus(e.message,"error");}
+ updateBookSummary();
 }
-
+async function loadOptions(){try{const r=await fetch(API_BASE+"/world-recipe-options"),data=await r.json();for(const [key,selects] of [["cuisines",["recipeCuisine","autoCuisine"]],["categories",["recipeCategory","autoCategory"]]])for(const item of data[key]||[])for(const id of selects){const o=document.createElement("option");o.value=item.id??item;o.textContent=item.label??item;$(id).append(o);}}catch(e){console.warn("Book options",e);}}
 function renderRecipes(){
-  $("recipeResults").innerHTML = visibleRecipes.map(recipe => {
-    const id = String(recipe.id || recipe.sourceId || "");
-    const selected = selectedRecipes.has(id);
-    const image = recipeImage(recipe);
-    return `<label class="recipe-choice${selected ? " is-selected" : ""}" data-id="${escapeHtml(id)}">
-      <input type="checkbox" ${selected ? "checked" : ""} aria-label="Tarifi seç">
-      <img src="${escapeHtml(mediaUrl(image))}" alt="" loading="lazy" onerror="this.src='/logo.jpeg'">
-      <section><h3>${escapeHtml(recipe.title || "İsimsiz tarif")}</h3><p><b>${escapeHtml(recipe.country || recipe.cuisine || "Nili's Kitchen")}</b><span>${escapeHtml(recipe.category || recipe.dishType || "Tarif")}</span></p></section>
-    </label>`;
-  }).join("");
-  $("loadMore").hidden = !hasMore;
-  $("resultStatus").textContent = `${visibleRecipes.length} tarif gösteriliyor · ${selectedRecipes.size} seçili`;
+ $("recipeResults").innerHTML=visibleRecipes.map(r=>{const id=idOf(r),checked=selectedRecipes.has(id);return `<label class="recipe-choice${checked?" is-selected":""}" data-id="${escapeHtml(id)}"><input type="checkbox" ${checked?"checked":""} aria-label="Tarifi seç"><img src="${escapeHtml(mediaUrl(recipeImage(r)))}" alt="" loading="lazy"><section><h3>${escapeHtml(r.title)}</h3><p><b>${escapeHtml(r.country||r.cuisine)}</b><span>${escapeHtml(r.category)}</span></p></section></label>`;}).join("");
+ $("loadMore").hidden=!hasMore;$("resultStatus").textContent=visibleRecipes.length+" tarif gösteriliyor · "+selectedRecipes.size+" seçili";
 }
-
-async function searchRecipes(reset = true){
-  if(reset){ currentOffset = 0; visibleRecipes = []; }
-  $("resultStatus").textContent = "Tarifler aranıyor...";
-  try{
-    const response = await fetch(`${API_BASE}/discover-recipes`, {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({query:$("recipeQuery").value.trim(),cuisine:$("recipeCuisine").value,category:$("recipeCategory").value,lang:$("bookLanguage").value,niliOnly:true,limit:PAGE_SIZE,offset:currentOffset})
-    });
-    const data = await response.json();
-    if(!response.ok) throw new Error(data.error || "Tarifler yüklenemedi");
-    const incoming = Array.isArray(data.recipes) ? data.recipes : [];
-    const known = new Set(visibleRecipes.map(item => String(item.id || item.sourceId)));
-    visibleRecipes.push(...incoming.filter(item => !known.has(String(item.id || item.sourceId))));
-    currentOffset += incoming.length;
-    hasMore = Boolean(data.meta?.hasMore);
-    renderRecipes();
-  }catch(error){ $("resultStatus").textContent = `Tarifler yüklenemedi: ${error.message}`; }
+async function searchRecipes(reset=true){
+ const rev=++searchRevision;if(reset){currentOffset=0;visibleRecipes=[];hasMore=false;} $("loadMore").disabled=true;$("resultStatus").textContent="Tarifler aranıyor…";
+ try{const data=await post("/ebook-selection/search",{query:$("recipeQuery").value.trim(),cuisine:$("recipeCuisine").value,category:$("recipeCategory").value,lang:$("bookLanguage").value,limit:PAGE_SIZE,offset:currentOffset});if(rev!==searchRevision)return;const incoming=data.recipes||[];visibleRecipes=[...new Map([...visibleRecipes,...incoming].map(r=>[idOf(r),r])).values()];currentOffset+=incoming.length;hasMore=!!data.meta?.hasMore;renderRecipes();}
+ catch(e){if(rev===searchRevision)$("resultStatus").textContent=e.message;}finally{if(rev===searchRevision)$("loadMore").disabled=false;}
 }
-
-$("recipeResults").addEventListener("change", event => {
-  const card = event.target.closest(".recipe-choice");
-  if(!card) return;
-  const recipe = visibleRecipes.find(item => String(item.id || item.sourceId) === card.dataset.id);
-  if(event.target.checked){
-    if(targetSize() !== Infinity && selectedRecipes.size >= targetSize()){
-      event.target.checked = false;
-      alert(`Bu kitap için en fazla ${targetSize()} tarif seçebilirsiniz.`);
-      return;
-    }
-    selectedRecipes.set(card.dataset.id, recipe);
-  }else selectedRecipes.delete(card.dataset.id);
-  renderRecipes(); updateBookSummary();
-});
-
-$("recipeSearchForm").addEventListener("submit", event => { event.preventDefault(); searchRecipes(true); });
-$("recipeQuery").addEventListener("input", () => {
-  if(!$("recipeQuery").value.trim()) return;
-  $("recipeCuisine").value="";
-  $("recipeCategory").value="";
-});
-$("recipeCuisine").addEventListener("change", () => {
-  $("recipeQuery").value="";
-  searchRecipes(true);
-});
-$("recipeCategory").addEventListener("change", () => {
-  $("recipeQuery").value="";
-  searchRecipes(true);
-});
-$("loadMore").addEventListener("click", () => searchRecipes(false));
-$("selectVisible").addEventListener("click", () => {
-  for(const recipe of visibleRecipes){
-    if(targetSize() !== Infinity && selectedRecipes.size >= targetSize()) break;
-    selectedRecipes.set(String(recipe.id || recipe.sourceId), recipe);
-  }
-  renderRecipes(); updateBookSummary();
-});
-$("clearSelection").addEventListener("click", () => { selectedRecipes.clear(); renderRecipes(); updateBookSummary(); });
-$("selectedRecipeList").addEventListener("click",event=>{
-  const button=event.target.closest("[data-remove-recipe]");
-  if(!button) return;
-  selectedRecipes.delete(button.dataset.removeRecipe);
-  renderRecipes();
-  updateBookSummary();
-});
-$("bookTitle").addEventListener("input", updateBookSummary);
-$("recipientName").addEventListener("input", updateBookSummary);
-$("bookMessage").addEventListener("input", updateBookSummary);
-$("bookSize").addEventListener("change", () => {
-  const target = targetSize();
-  if(target !== Infinity && selectedRecipes.size > target){
-    [...selectedRecipes.keys()].slice(target).forEach(id => selectedRecipes.delete(id));
-    renderRecipes();
-  }
-  updateBookSummary();
-});
-$("bookLanguage").addEventListener("change", () => searchRecipes(true));
+async function autoSelect(pinned=false){
+ const rev=revision;const data=await post("/ebook-selection",payload({pinnedIds:pinned?[...selectedRecipes.keys()]:[]}));if(rev!==revision)throw new Error("Seçim değişti. Tekrar dene.");
+ const next=data.recipes||[];if(size()!=="full"&&next.length!==targetSize())throw new Error("Yeterli tarif bulunamadı.");
+ selectedRecipes.clear();next.forEach(r=>selectedRecipes.set(idOf(r),r));autoReady=true;updateBookSummary();renderRecipes();return next;
+}
+function changeSelection({keep=false}={}){autoReady=false;if(!keep)selectedRecipes.clear();else if(targetSize()!==Infinity&&selectedRecipes.size>targetSize())for(const id of [...selectedRecipes.keys()].slice(targetSize()))selectedRecipes.delete(id);renderRecipes();refreshCount();if(mode()==="manual"&&size()!=="full")searchRecipes(true);}
+$("sizeChoices").addEventListener("click",e=>{const b=e.target.closest("[data-size]");if(!b||busy||b.disabled)return;$("bookSize").value=b.dataset.size;changeSelection({keep:mode()==="manual"});});
+$("selectionModes").addEventListener("change",()=>changeSelection({keep:mode()==="manual"}));
+for(const id of ["autoCuisine","autoCategory"])$(id).addEventListener("change",()=>changeSelection());
+$("preferFavorites").addEventListener("change",()=>{if(mode()!=="manual")changeSelection();});
+$("editSelection").addEventListener("click",()=>{document.querySelector('[name="selectionMode"][value="manual"]').checked=true;changeSelection({keep:true});});
+$("recipeSearchForm").addEventListener("submit",e=>{e.preventDefault();searchRecipes(true);});
+for(const id of ["recipeCuisine","recipeCategory"])$(id).addEventListener("change",()=>searchRecipes(true));
+$("loadMore").addEventListener("click",()=>searchRecipes(false));
+$("recipeResults").addEventListener("change",e=>{const card=e.target.closest("[data-id]");if(!card||busy)return;const r=visibleRecipes.find(r=>idOf(r)===card.dataset.id);if(e.target.checked&&selectedRecipes.size<targetSize()&&r)selectedRecipes.set(card.dataset.id,r);else if(!e.target.checked)selectedRecipes.delete(card.dataset.id);renderRecipes();updateBookSummary();});
+$("selectVisible").addEventListener("click",()=>{if(busy)return;for(const r of visibleRecipes){if(selectedRecipes.size>=targetSize())break;selectedRecipes.set(idOf(r),r);}renderRecipes();updateBookSummary();});
+$("clearSelection").addEventListener("click",()=>{if(busy)return;selectedRecipes.clear();renderRecipes();updateBookSummary();});
+$("selectedRecipeList").addEventListener("click",e=>{const b=e.target.closest("[data-remove-recipe]");if(b&&!busy){selectedRecipes.delete(b.dataset.removeRecipe);renderRecipes();updateBookSummary();}});
+$("selectedQuery").addEventListener("input",()=>{selectedPage=0;renderSelectedRecipes();});$("selectedPrev").addEventListener("click",()=>{selectedPage--;renderSelectedRecipes();});$("selectedNext").addEventListener("click",()=>{selectedPage++;renderSelectedRecipes();});
+$("fillRemaining").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();try{await autoSelect(true);setDraftStatus("Seçim tamamlandı.","success");}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
+for(const id of ["bookTitle","recipientName","bookMessage"])$(id).addEventListener("input",updateBookSummary);
+$("bookLanguage").addEventListener("change",()=>changeSelection({keep:mode()==="manual"}));
 let flipbookPages=[];
 let flipbookIndex=0;
 
@@ -370,7 +274,7 @@ function createBookPages(chosen, cover){
   const pages=[cover,{
     type:"intro",
     recipient:$("recipientName").value.trim(),
-    message:$("bookMessage").value.trim() || "Nili's Kitchen'dan sevgiyle",
+    message:cover.dedication,
     recipeCount:recipePages.length,
     coverImage:cover.image,
     lang,copy
@@ -393,7 +297,7 @@ function createBookPages(chosen, cover){
 function renderIntroSpread(page){
   return `<article class="opening-spread" lang="${escapeHtml(page.lang)}" dir="${page.lang==="ar" ? "rtl" : "ltr"}">
     <section class="opening-leaf opening-story"><div class="opening-frame"></div><i class="opening-heart">♡</i><span>NILI'S KITCHEN</span><h2>${escapeHtml(page.copy.story)}</h2><div class="opening-brush"><b>${escapeHtml(page.copy.storyText)}</b></div><p class="opening-signature">${escapeHtml(page.copy.thanksText)}</p><div class="opening-values"><b>♡ Nili's</b><b>♡ Kitchen</b><b>♡ ${page.recipeCount}</b></div><img class="opening-nili" src="/recipe-posters/nili-character-cheek-hand-alpha-v2.png" alt="Nili"></section>
-    <section class="opening-leaf opening-personal"><div class="opening-frame"></div><i class="opening-heart">♡</i><small>${escapeHtml(page.recipient || "Emilie")} ♡</small><h2>${escapeHtml(page.copy.personal)}</h2><p>${escapeHtml(page.copy.personalText)}</p><blockquote>“${escapeHtml(page.message)}”</blockquote><div class="opening-how"><span><b>${page.recipeCount}</b>${escapeHtml(page.copy.contents)}</span><span><b>1</b>Nili's Kitchen</span><span><b>♡</b>${escapeHtml(page.copy.thanks)}</span></div><div class="opening-gift">${escapeHtml(page.copy.storyText)} ♡</div></section>
+    <section class="opening-leaf opening-personal personal-dedication-leaf"><h2>${escapeHtml(page.copy.personal)}</h2>${page.message? `<blockquote class="handwritten-dedication">${escapeHtml(page.message)}</blockquote><div class="nili-hand-signature">Nili</div>` : `<p>${escapeHtml(page.copy.personalText)}</p>`}</section>
   </article>`;
 }
 
@@ -449,68 +353,30 @@ function renderFlipbook(direction="next"){
       ? renderColophonPage(page)
     : page.type === "backcover"
       ? renderBackCover(page)
-      : renderRecipeSpread(page);
+      : page.recipe._ebookSummary ? `<div class="ebook-detail-status" role="status">Tarif yükleniyor…</div>` : renderRecipeSpread(page);
+  if(page.type==="recipe"&&page.recipe._ebookSummary)loadBookPageDetails(page);
   $("previousPage").disabled=flipbookIndex===0;
   $("nextPage").disabled=flipbookIndex===flipbookPages.length-1;
   $("pageCounter").textContent=page.type==="cover" ? "Kapak" : page.type==="intro" ? "2–3" : page.type==="contents" ? `${page.copy.contents} ${page.part}` : page.type==="colophon" ? "Teşekkür ve telif" : page.type==="backcover" ? "Arka kapak" : `${flipbookIndex+1} / ${flipbookPages.length}`;
 }
 
-async function openTenRecipeProductPreview(){
-  const button=$("productPreviewButton");
-  const originalLabel=button.textContent;
-  button.disabled=true;
-  button.textContent="10 tarif hazırlanıyor...";
-  setDraftStatus("Örnek kitap hazırlanıyor...");
-  try{
-    const response=await fetch(`${API_BASE}/discover-recipes`,{
-      method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({query:"",cuisine:"",category:"",lang:$("bookLanguage").value,niliOnly:true,limit:10,offset:0})
-    });
-    const data=await response.json();
-    if(!response.ok) throw new Error(data.error || "Örnek tarifler yüklenemedi");
-    const chosen=(Array.isArray(data.recipes) ? data.recipes : []).slice(0,10);
-    if(chosen.length<10) throw new Error("10 tarif bulunamadı");
-    const cover={type:"cover",title:$("bookTitle").value.trim() || "Benim Tarif Kitabım",image:mediaUrl(recipeImage(chosen[0])),recipeCount:10,dedication:`${$("recipientName").value.trim() || "Emilie"}’ye ${$("bookMessage").value.trim() || "Nili's Kitchen’dan sevgiyle"} ♡`};
-    flipbookPages=createBookPages(chosen,cover);
-    flipbookIndex=0;
-    renderFlipbook();
-    $("draftModal").hidden=false;
-    setDraftStatus("Örnek kitap açıldı.", "success");
-  }catch(error){
-    setDraftStatus(`Örnek kitap açılamadı: ${error.message}`, "error");
-    alert(error.message);
-  }finally{
-    button.disabled=false;
-    button.textContent=originalLabel;
-  }
+async function loadBookPageDetails(page){
+ if(page._pending)return;
+ page._pending=true;
+ try{const data=await post("/ebook-selection/detail",{id:page.recipeId,lang:page.lang});page.recipe=data.recipe;if(flipbookPages[flipbookIndex]===page)renderFlipbook();}
+ catch(e){if(flipbookPages[flipbookIndex]===page)$("flipbookPage").innerHTML=`<div class="ebook-detail-status">${escapeHtml(e.message)} <button type="button" id="retryBookDetail">Tekrar dene</button></div>`;const b=$("retryBookDetail");if(b)b.onclick=ev=>{ev.stopPropagation();renderFlipbook();};}
+ finally{page._pending=false;}
 }
-
-$("productPreviewButton").addEventListener("click",openTenRecipeProductPreview);
-
-$("draftButton").addEventListener("click", () => {
-  if(!selectedRecipes.size){
-    setDraftStatus("Önce kitabına en az bir tarif eklemelisin.", "error");
-    return alert("Önce kitabına en az bir tarif eklemelisin.");
-  }
-  setDraftStatus("Kitap taslağı hazırlanıyor...");
-  const lang=$("bookLanguage").value;
-  const chosen=[...selectedRecipes.values()];
-  const cover={
-    type:"cover",
-    title:$("bookTitle").value.trim() || "Benim Tarif Kitabım",
-    image:mediaUrl(recipeImage(chosen.find(recipe=>recipeImage(recipe)) || chosen[0])),
-    recipeCount:chosen.length,
-    dedication:`${$("recipientName").value.trim() ? `${$("recipientName").value.trim()}’ye ` : ""}${$("bookMessage").value.trim() || "Nili's Kitchen'dan sevgiyle"} ♡`
-  };
-  flipbookPages=createBookPages(chosen,cover);
-  flipbookIndex=0;
-  renderFlipbook();
-  $("draftModal").hidden=false;
-  setDraftStatus("Kitap taslağı açıldı. Sayfaları oklarla çevirebilirsin.", "success");
-});
+function openBook(chosen,example=false){
+ const cover={type:"cover",title:$("bookTitle").value.trim()||"Benim Tarif Kitabım",image:mediaUrl(recipeImage(chosen[0])),recipeCount:chosen.length,dedication:dedication()||(example?"Emine’ye sevgilerle":"")};
+ flipbookPages=createBookPages(chosen,cover);flipbookIndex=0;renderFlipbook();$("draftModal").hidden=false;setDraftStatus("Kitap önizlemesi açıldı.","success");
+}
+$("productPreviewButton").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();try{const data=await post("/ebook-selection/search",{lang:$("bookLanguage").value,limit:10});if(!data.recipes?.length)throw new Error("Örnek tarif bulunamadı.");openBook(data.recipes,true);}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
+$("draftButton").addEventListener("click",async()=>{if(busy)return;busy=true;updateBookSummary();setDraftStatus("Kitap hazırlanıyor…");try{const manual=mode()==="manual"&&size()!=="full";const chosen=manual?[...selectedRecipes.values()]:await autoSelect();if(!chosen.length||(!manual&&size()!=="full"&&chosen.length!==targetSize())||(manual&&chosen.length!==targetSize()))throw new Error("Tarif seçimini tamamla.");openBook(chosen);}catch(e){setDraftStatus(e.message,"error");}finally{busy=false;updateBookSummary();}});
 $("previousPage").addEventListener("click",()=>{if(flipbookIndex>0){flipbookIndex--;renderFlipbook("previous");}});
 $("nextPage").addEventListener("click",()=>{if(flipbookIndex<flipbookPages.length-1){flipbookIndex++;renderFlipbook("next");}});
 $("flipbookPage").addEventListener("click",event=>{
+  if(event.target.closest("#retryBookDetail"))return;
   const jump=event.target.closest("[data-book-page]");
   if(jump){
     flipbookIndex=Number(jump.dataset.bookPage);
@@ -524,6 +390,8 @@ $("flipbookPage").addEventListener("click",event=>{
 $("closeDraft").addEventListener("click", () => $("draftModal").hidden = true);
 $("draftModal").addEventListener("click", event => { if(event.target === $("draftModal")) $("draftModal").hidden = true; });
 
+const initialLang=new URLSearchParams(location.search).get("lang")||(()=>{try{return localStorage.getItem("niliKitchenLangV2")}catch{return null}})();
+if([...$("bookLanguage").options].some(o=>o.value===initialLang))$("bookLanguage").value=initialLang;
 updateBookSummary();
 loadOptions();
-searchRecipes(true);
+refreshCount();

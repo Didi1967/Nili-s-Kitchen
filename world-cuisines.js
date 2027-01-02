@@ -237,6 +237,7 @@ sendWorldAnalyticsPing();
 setInterval(sendWorldAnalyticsPing,30000);
 
 function applyLanguage(){
+  if($("worldMobileEbook"))$("worldMobileEbook").href="ebook-builder.html?lang="+encodeURIComponent(lang);
   lang=String(lang || "en").toLowerCase();
   if(!languages.includes(lang)) lang="en";
   const t=copy[lang];
@@ -490,13 +491,15 @@ function updateResultActions(){
   $("worldResultsBack").textContent=labels.back;
   $("worldResultsHome").textContent=labels.home;
   $("worldPreviousPage").hidden=worldResultPage<=1;
-  $("worldLoadMore").hidden=!lastDiscoverMeta?.hasMore||worldResultPage>=2;
+  $("worldLoadMore").hidden=!lastDiscoverMeta?.hasMore;
   $("worldOtherCuisines").hidden=worldResultsMode==="other";
   actions.hidden=!recipes.length;
   if($("resultsTitle")) $("resultsTitle").textContent=worldResultsMode==="other"?labels.otherTitle:copy[lang].rt;
 }
 
 function closeWorldResultsPage(){
+  worldLanguageRequest++;
+  $("searchButton").disabled=false;
   recipes=[];
   lastDiscoverPayload=null;
   lastDiscoverMeta=null;
@@ -574,6 +577,7 @@ async function loadWorldRecipes(payload){
     worldResultsMode=requestPayload.otherCuisines?"other":"standard";
     worldResultPage=Math.floor((Number(requestPayload.offset)||0)/6)+1;
     renderResults();
+    document.body.classList.add("wc-has-results");
     if(recipes.length && lastDiscoverMeta.fallbackMode==="nili-exact" && !requestPayload.includeExternal){
       showSimilarRecipesPrompt(requestPayload);
     }else{
@@ -582,8 +586,9 @@ async function loadWorldRecipes(payload){
     closeWorldSearchPanel();
     $("resultsSection").scrollIntoView({behavior:"smooth",block:"start"});
   }catch(error){
+    if(requestId!==worldLanguageRequest||lang!==requestPayload.lang)return;
     console.error(error);
-    if(requestId===worldLanguageRequest&&lang===requestPayload.lang)setStatus(t.error,true);
+    if(requestId===worldLanguageRequest&&lang===requestPayload.lang){document.body.classList.add("wc-has-results");setStatus(t.error,true);}
   }finally{
     if(requestId===worldLanguageRequest)$("searchButton").disabled=false;
   }
@@ -591,7 +596,7 @@ async function loadWorldRecipes(payload){
 
 async function discoverRecipes(){
   const query=$("worldQuery").value.trim(),t=copy[lang];
-  if(!query&&!selectedCuisine&&!selectedType){setStatus(t.idle,true);return}
+  if(!query&&!selectedCuisine&&!selectedType){closeWorldResultsPage();return}
   const beverageType=["hot beverage","cold beverage"].includes(selectedType);
   await loadWorldRecipes({
     query,
@@ -599,6 +604,8 @@ async function discoverRecipes(){
     category:selectedType,
     beverageTemperature:beverageType ? selectedType.split(" ")[0] : "",
     nonAlcoholic:beverageType,
+    niliOnly:true,
+    summaryOnly:true,
     lang,
     limit:6,
     offset:0
@@ -606,7 +613,7 @@ async function discoverRecipes(){
 }
 
 async function loadMoreWorldRecipes(){
-  if(!lastDiscoverPayload || !lastDiscoverMeta?.hasMore || worldResultPage>=2) return;
+  if(!lastDiscoverPayload || !lastDiscoverMeta?.hasMore) return;
   const button=$("worldLoadMore");
   button.disabled=true;
   try{
@@ -692,7 +699,7 @@ async function showWeeklyFeaturedRecipes(){
 
 async function loadSimilarWorldRecipes(){
   if(!lastDiscoverPayload) return;
-  await loadWorldRecipes({...lastDiscoverPayload,includeExternal:true,limit:24});
+  await loadWorldRecipes({...lastDiscoverPayload,niliOnly:false,includeExternal:true,limit:24});
 }
 
 async function ensureWorldRecipeDetailLanguage(recipe){
@@ -983,9 +990,7 @@ $("languageMenu").addEventListener("click",event=>{const button=event.target.clo
 $("worldSidebarCuisineList").addEventListener("click",event=>{
   const button=event.target.closest("[data-cuisine]");
   if(!button)return;
-  selectedCuisine=button.dataset.cuisine;
-  selectedType="";
-  $("worldQuery").value="";
+  selectedCuisine=selectedCuisine===button.dataset.cuisine?"":button.dataset.cuisine;
   $("worldManualInput").value="";
   renderFilters();
   discoverRecipes();
@@ -993,19 +998,13 @@ $("worldSidebarCuisineList").addEventListener("click",event=>{
 $("typeList").addEventListener("click",event=>{
   const button=event.target.closest("[data-type]");
   if(!button)return;
-  selectedType=button.dataset.type;
-  $("worldQuery").value="";
+  selectedType=selectedType===button.dataset.type?"":button.dataset.type;
   $("worldManualInput").value="";
   renderFilters();
   discoverRecipes();
 });
 $("worldSearchForm").addEventListener("submit",event=>{
   event.preventDefault();
-  if($("worldQuery").value.trim()){
-    selectedCuisine="";
-    selectedType="";
-    renderFilters();
-  }
   discoverRecipes();
 });
 $("worldResults").addEventListener("click",event=>{const card=event.target.closest("[data-index]");if(card)openRecipe(Number(card.dataset.index))});

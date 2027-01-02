@@ -29,6 +29,7 @@ import nodemailer from "nodemailer";
 import crypto from "crypto";
 import sharp from "sharp";
 import { spawn } from "node:child_process";
+import { registerEbookSelectionRoutes, searchTitleScore } from "./ebook-selection.mjs";
 
 dotenv.config();
 
@@ -50,6 +51,11 @@ app.use((req, res, next) => {
 app.get("/admin.html", (req, res) => {
   res.sendFile(path.join(__dirname, "admin.html"));
 });
+
+// Admin can be opened on the API origin as well as the website origin.
+for(const file of ["premium-card.html","premium-card-page.js","premium-card.js","premium-card.css","logo-transparent.png"]){
+  app.get("/"+file,(req,res)=>res.sendFile(path.join(__dirname,file)));
+}
 
 app.get("/nili-typography.css", (req, res) => {
   res.sendFile(path.join(__dirname, "nili-typography.css"));
@@ -372,7 +378,7 @@ app.use("/creator-auth", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 20
 app.use(["/contact-message", "/send-error-alert"], createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 8, message: "Too many messages" }));
 app.use(["/analyze", "/creator/parse-recipe"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 30, message: "Too many image analysis requests" }));
 app.use("/upload-creator-media-chunk", createIpRateLimiter({ windowMs: 15 * 60 * 1000, max: 150, message: "Too many upload requests" }));
-app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/public-standard-card", "/discover-recipes", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
+app.use(["/translate-ingredients", "/normalize-ingredient", "/normalize-ingredients", "/localize-recipe-detail", "/public-standard-card", "/discover-recipes", "/ebook-selection", "/recipes", "/meal-plan", "/nili-assistant"], createIpRateLimiter({ windowMs: 10 * 60 * 1000, max: 120, message: "Too many API requests" }));
 
  
 
@@ -437,6 +443,10 @@ if (servesLocalWebsite) {
     "creator-dashboard.html",
     "creator.html",
     "ebook-builder.html",
+    "premium-card.html",
+    "premium-card.js",
+    "premium-card-page.js",
+    "premium-card.css",
     "how-it-works.html",
     "meal-plan.html",
     "nili-archive.html",
@@ -1495,7 +1505,7 @@ function isBeverageCategory(category){
 }
 
 function normalizedContainsTerm(value,term){
-  const clean = input => normalizeText(input).replace(/[^a-z0-9]+/g," ").trim();
+  const clean = input => normalizeText(input).replace(/[^\p{L}\p{N}]+/gu," ").trim();
   const haystack=` ${clean(value)} `;
   const needle=` ${clean(term)} `;
   return needle.trim() && haystack.includes(needle);
@@ -1568,37 +1578,23 @@ function resolvePriorityCuisineKey(value){
 }
 
 function recipeMatchesCuisine(recipe,cuisine){
-  if(!cuisine) return true;
-  const metadata=normalizeText([recipe.cuisine,recipe.country].filter(Boolean).join(" "));
+  if(!cuisine)return true;
   const requested=normalizeText(cuisine);
-  if(requested && metadata.includes(requested)) return true;
-  const requestedKey=String(cuisine||"").toLowerCase();
-  const requestedPriorityKey=PRIORITY_CUISINES[requestedKey]
-    ? requestedKey
-    : resolvePriorityCuisineKey(cuisine);
-  const resolvedKey=
-    recipe.cuisineKey ||
-    resolvePriorityCuisineKey(recipe.country) ||
-    resolvePriorityCuisineKey(recipe.cuisine);
-  if(resolvedKey && requestedPriorityKey) return resolvedKey === requestedPriorityKey;
-
+  const requestedKey=PRIORITY_CUISINES[requested]?requested:resolvePriorityCuisineKey(cuisine);
+  const resolvedKey=recipe.cuisineKey||resolvePriorityCuisineKey(recipe.country)||resolvePriorityCuisineKey(recipe.cuisine);
+  if(requestedKey&&resolvedKey)return requestedKey===resolvedKey;
+  const fields=[recipe.country,recipe.cuisine].filter(Boolean).map(normalizeText);
   const aliases=discoveryCuisineAliases(cuisine);
-  return aliases.some(alias=>metadata === alias || metadata.includes(alias)) || metadata.includes(requested);
+  return fields.some(field=>field===requested||aliases.some(alias=>normalizedContainsTerm(field,alias)));
 }
 
 function recipeMatchesCategory(recipe,category){
-  if(!category) return true;
+  if(!category)return true;
   const key=String(category).toLowerCase();
-  if(isBeverageCategory(key)) return beverageRecipeMatches(recipe,key);
-  const aliases=(DISCOVERY_CATEGORY_ALIASES[key] || [key]).map(normalizeText);
-  const metadata=normalizeText([
-    recipe.category,
-    recipe.dishType,
-    recipe.type,
-    recipe.title,
-    ...(recipe.tags || [])
-  ].filter(Boolean).join(" "));
-  return aliases.some(alias=>metadata.includes(alias));
+  if(isBeverageCategory(key))return beverageRecipeMatches(recipe,key);
+  const aliases=(DISCOVERY_CATEGORY_ALIASES[key]||[key]).map(normalizeText);
+  const metadata=[recipe.category,recipe.dishType,recipe.type,...(recipe.tags||[])].filter(Boolean).map(normalizeText);
+  return aliases.some(alias=>metadata.some(field=>normalizedContainsTerm(field,alias)));
 }
 
 function filterDiscoverySelection(recipes,{cuisine,category}){
@@ -1995,6 +1991,8 @@ function mapNiliDiscoveryRecipe(recipe){
     importRecipeId:String(recipe.importRecipeId || ""),
     source:"nili_creator",
     title:recipe.adminTitleTr || recipe.title || "Nili's Recipe",
+    originalTitle:recipe.originalTitle || recipe.title || "",
+    searchTitles:[recipe.title,recipe.originalTitle,recipe.adminTitleTr,recipe.titleEn,recipe.titleTr,recipe.localizedSubtitle].filter(Boolean),
     image:mediaUrls[0] || "",
     mediaUrl:mediaUrls[0] || "",
     mediaUrls,
@@ -2062,7 +2060,9 @@ async function readEbookContentIndex(){
       difficulty:cleanExcelText(row["Zorluk"]),
       allergens:cleanExcelText(row["Alerjen"]),
       totalTime:cleanExcelText(row["Toplam Süre"]),
-      temperature:cleanExcelText(row["Sıcaklık"])
+      temperature:cleanExcelText(row["Sıcaklık"]),
+      passiveTime:cleanExcelText(row["Pasif Süre"]),
+      ebookSourceUrl:cleanExcelText(row["Kaynak URL"])
     });
   });
   rowsFrom("Ek İçerikler").forEach(row=>{
@@ -2091,17 +2091,55 @@ async function enrichEbookRecipes(recipes){
 }
 
 function searchNiliDiscovery({ query, cuisine, category, limit }){
-  const queryText=normalizeText(query || "");
   return readApprovedRecipes()
-    .filter(recipe => recipe.status === "approved" && recipe.publishEnabled !== false)
+    .filter(recipe => recipe.status === "approved" && recipe.publishEnabled !== false && !recipe.archived && !recipe.deleted)
     .map(mapNiliDiscoveryRecipe)
-    .filter(recipe => {
-      const text=catalogSearchText(recipe);
-      return (!queryText || text.includes(queryText)) &&
-        recipeMatchesCuisine(recipe,cuisine) &&
-        recipeMatchesCategory(recipe,category);
-    })
-    .slice(0,limit);
+    .filter(recipe => recipeMatchesCuisine(recipe,cuisine) && recipeMatchesCategory(recipe,category))
+    .map(recipe=>({recipe,score:searchTitleScore(recipe,query)}))
+    .filter(entry=>entry.score>0)
+    .sort((a,b)=>b.score-a.score)
+    .slice(0,limit).map(entry=>entry.recipe);
+}
+
+// Query language is independent of UI language. Search all stored names first.
+// Only on a miss, use the configured translation provider (if any); never
+// send translations through the normal TR-source-only recipe translation path.
+const searchQueryCache=new Map();
+async function searchNiliDiscoveryMultilingual(params){
+  const direct=searchNiliDiscovery(params);
+  const query=String(params.query||"").trim();
+  if(direct.length||!query||query.length>160)return direct;
+  const provider=String(process.env.TRANSLATION_PROVIDER||process.env.RECIPE_TRANSLATION_PROVIDER||"local").toLowerCase();
+  if(!["deepl","openai"].includes(provider))return direct;
+  const key=normalizeText(query);
+  let variants=searchQueryCache.get(key);
+  if(!variants){
+    try{
+      if(provider==="deepl"){
+        const apiKey=String(process.env.DEEPL_API_KEY||"").trim();
+        if(!apiKey)return direct;
+        variants=await Promise.all(["TR","EN"].map(async target=>{
+          const response=await fetch(process.env.DEEPL_API_URL||"https://api-free.deepl.com/v2/translate",{
+            method:"POST",headers:{"Authorization":"DeepL-Auth-Key "+apiKey,"Content-Type":"application/x-www-form-urlencoded"},
+            body:new URLSearchParams({target_lang:target,text:query}),signal:AbortSignal.timeout(4500)
+          });
+          if(!response.ok)throw new Error("Search translation unavailable");
+          return String((await response.json()).translations?.[0]?.text||"");
+        }));
+      }else{
+        const result=await openai.chat.completions.create({model:"gpt-4o-mini",messages:[
+          {role:"system",content:"Translate the provided dish name into Turkish and English, preserving international dish names. Respond only with a JSON array of two strings. Do not suggest other dishes."},
+          {role:"user",content:JSON.stringify(query)}
+        ]},{timeout:4500,maxRetries:0});
+        const parsed=JSON.parse(result.choices?.[0]?.message?.content||"[]");
+        variants=Array.isArray(parsed)?parsed.filter(x=>typeof x==="string").slice(0,2):[];
+      }
+      variants=[...new Set(variants.map(String).map(x=>x.trim()).filter(x=>x&&x.length<=160&&normalizeText(x)!==key))];
+      if(searchQueryCache.size>=500)searchQueryCache.delete(searchQueryCache.keys().next().value);
+      searchQueryCache.set(key,variants);
+    }catch(e){console.warn("SEARCH QUERY TRANSLATION:",e.message);return direct;}
+  }
+  return uniqueRecipes(variants.flatMap(query=>searchNiliDiscovery({...params,query}))).slice(0,params.limit);
 }
 
 function niliCuisineIdentity(recipe){
@@ -3192,7 +3230,7 @@ app.post("/nili-recipe-archive",async(req,res)=>{
     let filtered=allRecipes.filter(recipe=>{
       const searchable=catalogSearchText(recipe);
       const creatorName=normalizeText(recipe.creatorUsername || "Nili's Kitchen");
-      return (!query || searchable.includes(normalizeText(query))) &&
+      return (!query || searchTitleScore(recipe,query)>0 || searchable.includes(normalizeText(query))) &&
         recipeMatchesCuisine(recipe,cuisine) &&
         recipeMatchesCategory(recipe,category) &&
         (!creator || creatorName===creator);
@@ -3284,6 +3322,106 @@ app.get("/world-recipe-options", (req,res) => {
   });
 });
 
+// Premium metadata is projected from approved source/selected-language data only.
+function premiumCardMetadata(source,enriched,localized,lang){
+  const stored=source.localizations?.[lang]||{};
+  const text=v=>typeof v==="string"||typeof v==="number"?String(v).trim():"";
+  const first=(...values)=>values.map(text).find(Boolean)||"";
+  const localizedValue=(key,original,...aliases)=>{
+    const saved=first(stored[key],...aliases.map(a=>stored[a]));
+    if(lang==="tr")return first(localized[key],original,saved);
+    if(saved)return saved;
+    const translated=text(localized[key]);
+    return translated&&translated!==text(original)?translated:"";
+  };
+  const sourceLinks=[source.sourceUrl,enriched.ebookSourceUrl].flatMap(value=>text(value).split(/[\s;|]+/)).filter(value=>/^https?:\/\//i.test(value));
+  return {
+    description:localizedValue("localizedSubtitle",enriched.localizedSubtitle||source.descriptionTr,"description","descriptionTr"),
+    subtitle:lang==="tr"?first(enriched.originalTitle!==localized.title?localized.title:""):first(stored.localizedSubtitle,localized.title!==enriched.originalTitle?localized.title:""),
+    difficulty:localizedValue("difficulty",enriched.difficulty||source.difficulty),
+    allergens:localizedValue("allergens",enriched.allergens||source.allergens),
+    servingSuggestion:localizedValue("servingSuggestion",enriched.servingSuggestion||source.servingSuggestion),
+    tip:localizedValue("tip",enriched.tip||source.tip),
+    storage:localizedValue("storage",enriched.storage||source.storageSuggestion,"storageSuggestion"),
+    equipment:localizedValue("equipment",source.equipment),
+    totalTime:first(enriched.totalTime),
+    passiveTime:first(enriched.passiveTime,source.passiveTimeText),
+    temperature:first(enriched.temperature,source.temperatureText),
+    countryCode:first(source.countryCode),
+    // Nutrition is attached separately from approved per-serving metadata only.
+    sources:[...new Set(sourceLinks)]
+  };
+}
+
+function storedPremiumDetail(enriched,lang){
+  if(lang==="tr")return {...enriched,_localizedLang:lang,_detailsLocalized:true};
+  const stored=enriched.localizations?.[lang];
+  if(!stored||typeof stored!=="object")return null;
+  // Title-only localization is not a complete recipe. Never mix in Turkish steps.
+  const ingredients=stored.extendedIngredients||stored.usedIngredients||stored.ingredientsText||stored.ingredients;
+  const instructions=stored.analyzedInstructions||stored.steps||stored.instructions;
+  const present=v=>Array.isArray(v)?v.length>0:typeof v==="string"&&v.trim().length>0;
+  if(!present(ingredients)||!present(instructions)||!textStoredTitle(stored.title))return null;
+  const out={...enriched,...stored,_localizedLang:lang,_detailsLocalized:true};
+  // Clear competing untranslated base payloads before rendering the stored details.
+  out.extendedIngredients=stored.extendedIngredients||[];
+  out.usedIngredients=stored.usedIngredients||[];
+  out.ingredientsText=stored.ingredientsText||stored.ingredients||"";
+  out.ingredients=stored.ingredients||[];
+  out.analyzedInstructions=stored.analyzedInstructions||[];
+  out.steps=stored.steps||[];
+  out.instructions=stored.instructions||"";
+  return out;
+}
+function textStoredTitle(v){return typeof v==="string"&&v.trim().length>0;}
+
+const ebookCataloguePool=async({query="",cuisine="",category="",storedOnly=false})=>{
+  const params={query,cuisine,category,limit:Number.MAX_SAFE_INTEGER};
+  return filterRenderableRecipes(storedOnly?searchNiliDiscovery(params):await searchNiliDiscoveryMultilingual(params));
+};
+async function ebookCatalogueDetail(id,lang,{storedOnly=false,premium=false}={}){
+  const source=readApprovedRecipes().find(r=>r.status==="approved"&&r.publishEnabled!==false&&!r.archived&&!r.deleted&&"nili-"+r.id===id);
+  if(!source)return null;
+  const eligible=filterRenderableRecipes([mapNiliDiscoveryRecipe(source)]);
+  if(!eligible.length)return null;
+  const enriched=(await enrichEbookRecipes(eligible))[0];
+  let localized;
+  if(storedOnly){
+    // Previously approved standard-card translations are reusable, but only
+    // after the existing semantic revision and translation validator passes.
+    if(standardActive(source,lang)){
+      try{
+        const t=checkedPilotTranslation(source,lang,source.standardCardLanguages[lang],nkTranslationIssues);
+        localized=storedPremiumDetail({...enriched,localizations:{...enriched.localizations,[lang]:{...t,ingredientsText:t.ingredients.join("\n"),steps:t.steps}}},lang);
+      }catch{}
+    }
+    if(!localized)localized=storedPremiumDetail(enriched,lang);
+  }else localized=(await localizeDiscoveryRecipes([enriched],lang))[0];
+  if(!localized)return {_translationUnavailable:true};
+  const result={...localized,id:enriched.id};
+  if(premium){
+    result.premiumMeta=premiumCardMetadata(source,enriched,localized,lang);
+    const approved=resolveStandardCardMetadata(source);
+    const kcal=servingCalories(approved.caloriesPerServing??approved.kcalPerServing);
+    if(kcal!=="")result.premiumMeta.nutritionPerServing={energyKcal:kcal};
+    Object.assign(result,publicCountryFields(source,lang));
+  }
+  else delete result.premiumMeta;
+  return result;
+}
+registerEbookSelectionRoutes(app,{
+  getPool:params=>ebookCataloguePool({...params,storedOnly:false}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang)
+});
+// Explicit middleware is required here: these routes precede the global
+// /admin authentication middleware. No client flag can unlock premium data.
+registerEbookSelectionRoutes({post:(route,handler)=>{
+  if(route!=="/ebook-selection")app.post("/admin/premium-card"+route,requireAdmin,handler);
+}},{
+  getPool:params=>ebookCataloguePool({...params,storedOnly:true}),
+  loadDetail:(id,lang)=>ebookCatalogueDetail(id,lang,{storedOnly:true,premium:true})
+});
+
 app.post("/discover-recipes", async (req,res) => {
   try{
     const query = String(req.body.query || "").trim();
@@ -3313,11 +3451,11 @@ app.post("/discover-recipes", async (req,res) => {
       req.body.nonAlcoholic === "true";
 
     if(niliOnly){
-      let niliResults=searchNiliDiscovery({
+      let niliResults=await searchNiliDiscoveryMultilingual({
         query,
         cuisine:otherCuisines ? "" : cuisine,
         category,
-        limit:10000
+        limit:Number.MAX_SAFE_INTEGER
       });
 
       if(otherCuisines){
@@ -3344,7 +3482,7 @@ app.post("/discover-recipes", async (req,res) => {
         ? await localizeFeaturedTitles(pagedNili,lang)
         : featured
           ? await localizeRecipeCollection(pagedNili,lang,{ includeDetails:false })
-          : await localizeDiscoveryRecipes(pagedNili,lang);
+          : req.body.summaryOnly===true ? await localizeRecipeCollection(pagedNili,lang,{includeDetails:false}) : await localizeDiscoveryRecipes(pagedNili,lang);
       return res.json({
         recipes:localizedNili,
         meta:{
@@ -3364,7 +3502,7 @@ app.post("/discover-recipes", async (req,res) => {
           offset,
           limit,
           total:renderableNili.length,
-          hasMore:offset+localizedNili.length<renderableNili.length
+          hasMore:offset+pagedNili.length<renderableNili.length
         }
       });
     }
@@ -3373,11 +3511,11 @@ app.post("/discover-recipes", async (req,res) => {
       return res.status(400).json({ error:"query, cuisine or category is required" });
     }
 
-    const niliCreatorResults=searchNiliDiscovery({ query, cuisine, category, limit });
+    const niliCreatorResults=await searchNiliDiscoveryMultilingual({ query, cuisine, category, limit });
     const exactNiliResults =
     query
       ? niliCreatorResults.filter(recipe =>
-          normalizeText(recipe.title) === normalizeText(query)
+          searchTitleScore(recipe,query) === 100
         )
       : [];
 
