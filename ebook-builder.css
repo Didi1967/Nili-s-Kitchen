@@ -112,3 +112,9 @@ main{width:min(1420px,calc(100% - 28px));margin:0 auto 0 286px;padding-left:14px
 #orderConfirmation{margin-top:18px;text-align:left;padding:16px;border:1px solid #eadcc7;border-radius:14px;background:#fff}#orderRecipeList{max-height:220px;overflow:auto;padding-inline-start:28px}#orderConfirmation[hidden],#orderForm[hidden]{display:none!important}#orderForm input[type=checkbox]{width:auto}
 
 .choice-fields textarea{width:100%;box-sizing:border-box;border:1px solid #d9d1c0;border-radius:8px;padding:10px;font:inherit;color:inherit;background:white;resize:vertical}
+
+/* The approved sample uses the exact exported 1313:2188 PDF pages, not mock recipe cards. */
+.flipbook-page.page-sample{width:auto;max-width:100%;height:min(77vh,850px);aspect-ratio:1313/2188;border:0;border-radius:3px;background:#fff;color:#285b48;box-shadow:7px 9px 25px #0007}
+.flipbook-page.page-sample img{display:block;width:100%;height:100%;object-fit:contain}
+@media(max-width:700px){.flipbook-page.page-sample{width:100%;max-width:calc(78vh * 1313 / 2188);height:auto;max-height:78vh;aspect-ratio:1313/2188}.flipbook-modal>section:has(.page-sample){min-height:0;height:auto;padding:44px 38px 48px}}
+@media(prefers-reduced-motion:reduce){.flipbook-page.turn-next,.flipbook-page.turn-previous{animation:none}}

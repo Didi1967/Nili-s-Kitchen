@@ -337,6 +337,15 @@ function renderFlipbook(direction="next"){
   const page=flipbookPages[flipbookIndex];
   const holder=$("flipbookPage");
   holder.className=`flipbook-page page-${page.type} turn-${direction}`;
+  if(page.type==="sample"){
+    holder.replaceChildren();
+    const img=new Image();img.alt="Nili’s Kitchen — sample page "+(flipbookIndex+1);img.src=page.image;img.decoding="async";
+    img.onerror=()=>{if(flipbookPages[flipbookIndex]===page){holder.textContent="Sayfa yüklenemedi. İleri veya geri giderek tekrar dene.";}};holder.append(img);
+    $("previousPage").disabled=flipbookIndex===0;$("nextPage").disabled=flipbookIndex===flipbookPages.length-1;
+    $("pageCounter").textContent=(flipbookIndex+1)+" / "+flipbookPages.length;
+    for(const offset of [-1,1]){const other=flipbookPages[flipbookIndex+offset];if(other?.type==="sample"){const preload=new Image();preload.src=other.image;}}
+    return;
+  }
   holder.innerHTML=page.type === "cover"
     ? `<article class="digital-cover nili-book-cover">
         <img class="approved-cover-concept" src="/recipe-posters/ebook-cover-portrait-concept-v1.png" alt="${escapeHtml(page.title)}">
@@ -375,9 +384,21 @@ function openBook(chosen,example=false){
 }
 async function orderConfig(){
  try{const r=await fetch(API_BASE+"/ebook-orders/config",{cache:"no-store"});if(!r.ok)return;const config=await r.json();checkoutEnabled=config.checkoutEnabled===true;
- if(config.sampleAvailable===true&&typeof config.sampleUrl==="string"){const url=new URL(config.sampleUrl,API_BASE);if(url.protocol==="https:"&&url.hostname==="api.niliskitchen.com"){const b=$("productPreviewButton");b.disabled=false;b.textContent="50 tariflik İngilizce numuneyi incele";b.onclick=()=>window.open(url.href,"_blank","noopener");}}}catch{}
+ }catch{}
 }
 orderConfig();
+async function loadSampleBook(){
+ const b=$("productPreviewButton");
+ try{
+  const r=await fetch("/ebook-sample/manifest.json",{cache:"no-store"});
+  if(!r.ok)return;const m=await r.json();
+  if(m.version!==2||m.language!=="en"||m.recipeCount!==50||m.pageCount!==62||!Array.isArray(m.pages)||m.pages.length!==m.pageCount||!m.pages.every((p,i)=>p==="page-"+String(i+1).padStart(3,"0")+".webp"))return;
+  const pages=m.pages.map(p=>({type:"sample",image:"/ebook-sample/"+p}));
+  b.disabled=false;b.textContent="50 tariflik İngilizce numuneyi incele";
+  b.onclick=()=>{flipbookPages=pages;flipbookIndex=0;renderFlipbook();$("draftModal").hidden=false;$("closeDraft").focus();};
+ }catch{}
+}
+loadSampleBook();
 $("draftButton").addEventListener("click",async()=>{
  if(busy)return;busy=true;updateBookSummary();invalidateConfirmation();setDraftStatus("Tarif seçimi kontrol ediliyor…");
  try{
@@ -416,7 +437,8 @@ $("flipbookPage").addEventListener("click",event=>{
   if(event.clientX < rect.left + rect.width/2) $("previousPage").click();
   else $("nextPage").click();
 });
-$("closeDraft").addEventListener("click", () => $("draftModal").hidden = true);
+$("closeDraft").addEventListener("click", () => {$("draftModal").hidden=true;$("productPreviewButton").focus();});
+document.addEventListener("keydown",event=>{if($("draftModal").hidden)return;if(event.key==="Escape")$("closeDraft").click();else if(event.key==="ArrowLeft")$("previousPage").click();else if(event.key==="ArrowRight")$("nextPage").click();});
 $("draftModal").addEventListener("click", event => { if(event.target === $("draftModal")) $("draftModal").hidden = true; });
 
 const initialLang=new URLSearchParams(location.search).get("lang")||(()=>{try{return localStorage.getItem("niliKitchenLangV2")}catch{return null}})();

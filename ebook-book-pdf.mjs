@@ -40,6 +40,9 @@ const css=`
 .closing-photo{width:100%;height:36%;margin:7% 0;object-fit:cover}.back-photo{position:absolute;top:29%;height:37%;width:100%}.back-block{position:absolute;top:66%;height:34%;width:100%;background:#eee5d4;text-align:center;padding-top:13%;font-size:35px}.back-block h2{font-size:70px}
 .recipe-sheet .premium-card{width:100%;height:100%;min-height:0;font-family:Arial,sans-serif}.recipe-sheet .pc-photo{min-height:0;height:100%}.recipe-sheet .pc-content{min-height:0}.recipe-sheet .pc-column{min-height:0}.recipe-sheet .pc-sources ul{display:none}.recipe-sheet .pc-sources[open] ul{display:flex;flex-wrap:wrap;gap:.7cqw;margin:0}.recipe-sheet .pc-sources summary:after{display:none}
 .recipe-sheet .pc-logo{display:none}.recipe-sheet .pc-footer img{object-fit:contain}
+.recipe-sheet .recipe-top-logo{position:absolute;top:2.1%;right:3.1%;width:9%;height:6%;object-fit:contain;z-index:3}
+.recipe-sheet .pc-country .pdf-flag{width:2.7cqw;height:1.8cqw;object-fit:contain;flex-shrink:0}
+.recipe-sheet .pc-spine-flag .pdf-flag{width:4.2cqw;height:2.8cqw;object-fit:contain}
 `;
 function footer(n){return '<footer class="book-footer"><span>Nili’s Kitchen · niliskitchen.com</span><span>'+n+'</span></footer>';}
 function picture(name,cls=""){return '<img class="'+cls+'" src="'+esc(name)+'" alt="">';}
@@ -55,6 +58,16 @@ export function buildBookSheets(book,recipes,assets){
  });
  recipes.forEach((r,i)=>{
   let html=card.render({...r,image:"https://local.invalid/dish",mediaUrl:"",originalMediaUrl:"",imageUrl:"",photo:"",mediaUrls:[]},{lang:book.lang,pageNumber:recipeStart+i}).replaceAll('src="https://local.invalid/dish"','src="'+esc(photo(i))+'"').replaceAll('src="/logo-transparent.png"','src="'+esc(logo)+'"');
+  const flag=assets.flags?.[i];
+  if(flag){
+   const flagImage=picture(flag,"pdf-flag");
+   html=html.replace(/(<div class="pc-country">)<span>[^<]*<\/span>/,(_m,a)=>a+flagImage)
+    .replace(/(<span class="pc-spine-flag">)[^<]*(<\/span>)/,(_m,a,b)=>a+flagImage+b);
+  }else{
+   // No font-dependent emoji in a PDF. Ambiguous origin has no flag.
+   html=html.replace(/(<div class="pc-country">)<span>[^<]*<\/span>/,"$1").replace(/(<span class="pc-spine-flag">)[^<]*(<\/span>)/,"$1$2");
+  }
+  html=html.replace('<div class="pc-content"',picture(logo,"recipe-top-logo")+'<div class="pc-content"');
   // PDF has no expanding HTML controls. Keep all verified source URLs as compact clickable links.
   let n=0;
   html=html.replace('<details class="pc-sources">','<details class="pc-sources" open>').replace(/(<a href="[^"]+"[^>]*>)[^<]*(<\/a>)/g,(_m,b,e)=>b+(++n)+e);
@@ -81,7 +94,8 @@ export function generateEbookPdf({book,recipes,output,assetRoot,chromium=process
   const asset=(file,name)=>{const p=path.join(temp,name);fs.copyFileSync(file,p);return pathToFileURL(p).href;};
   const logo=asset(path.join(assetRoot,"logo-transparent.png"),"logo.png"),font=asset(path.join(assetRoot,"assets/fonts/Caveat-Variable.ttf"),"caveat.ttf");
   const photos=recipes.map((r,i)=>{const ext=path.extname(r.photoPath).toLowerCase();if(![".jpg",".jpeg",".png",".webp"].includes(ext))throw Error("Unsupported local photo "+r.id);return asset(r.photoPath,"photo-"+i+ext);});
-  const styles=fs.readFileSync(path.join(assetRoot,"premium-card.css"),"utf8"),sheets=buildBookSheets(book,recipes,{logo,photos});
+  const flags=recipes.map((r,i)=>r.flagPath?asset(r.flagPath,"flag-"+i+".svg"):"");
+  const styles=fs.readFileSync(path.join(assetRoot,"premium-card.css"),"utf8"),sheets=buildBookSheets(book,recipes,{logo,photos,flags});
   const parts=[];for(const [i,batch] of chunks(sheets,20).entries()){
    const input=path.join(temp,"batch-"+i+".html"),pdf=path.join(temp,"batch-"+i+".pdf"),profile=path.join(temp,"profile-"+i);
    fs.writeFileSync(input,html(batch,styles,font),{mode:0o600});

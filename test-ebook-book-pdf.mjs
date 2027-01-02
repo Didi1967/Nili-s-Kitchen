@@ -20,3 +20,10 @@ test("incomplete, duplicate, unsupported language or missing image rejects full 
  for(const a of [[all[0],all[0]],[{...all[0],photoPath:""}],[{...all[0],steps:[]}],[{...all[0],_localizedLang:"fr"}]])assert.throws(()=>validateBookPdfInput(book,a));
  assert.throws(()=>validateBookPdfInput({...book,lang:"fr"},all));
 });
+
+test("PDF flags are actual image assets and original logo is on every recipe top right",()=>{
+ const r={...all[0],countryCode:"TR",country:"Türkiye"},p=buildBookSheets(book,[r],{logo:assets.logo,photos:[assets.photos[0]],flags:["file:///tmp/tr.svg"]})[2];
+ assert.equal((p.match(/class="pdf-flag"/g)||[]).length,2);
+ assert.match(p,/class="recipe-top-logo" src="file:\/\/\/tmp\/logo.png"/);
+ assert.doesNotMatch(p,/🇹🇷/u);
+});
