@@ -75,3 +75,5 @@
 @media(max-width:750px){.pc-workspace{display:block;padding:14px}.pc-preview{margin-top:18px}.pc-results{max-height:250px}.pc-preview-shell{padding:5px}}
 @page premium-card-sheet{size:131.3mm 218.8mm;margin:0}
 @media print{body.pc-production{background:#fff}.pc-production .pc-toolbar,.pc-production .pc-controls,.pc-production .pc-preview-actions{display:none!important}.pc-production .pc-workspace,.pc-production .pc-preview,.pc-production .pc-preview-shell{display:block;margin:0;padding:0;max-width:none;width:100%;overflow:visible;background:white}.pc-production .pc-preview-shell .premium-card{page:premium-card-sheet;width:131.3mm;min-width:0;max-width:none;margin:0;print-color-adjust:exact;-webkit-print-color-adjust:exact}.pc-production .pc-section,.pc-production .pc-method li,.pc-production .pc-ingredients li{break-inside:avoid}.pc-production .pc-sources:not([open])>*:not(summary){display:none}}
+
+.pc-workspace[hidden],#pcSessionStatus[hidden]{display:none!important} #pcSessionStatus{padding:24px;text-align:center}
